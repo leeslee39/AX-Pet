@@ -32,7 +32,10 @@ class FoodClassifier:
         meta = json.loads((head_dir / "meta.json").read_text())
         if meta["categories"] != CATEGORIES:
             raise ValueError("학습할 때와 카테고리 목록이 달라요. 분류 층을 다시 학습하세요.")
-        enc = Encoder(encoder_dir or meta["encoder"], device)
+        enc_path = Path(encoder_dir or meta["encoder"])
+        if not enc_path.is_absolute():          # finetune.py 결과처럼 head 폴더 안에 인코더가 있는 경우
+            enc_path = head_dir / enc_path
+        enc = Encoder(enc_path, device)
         head = torch.nn.Linear(meta["dim"], len(CATEGORIES))
         head.load_state_dict(torch.load(head_dir / "head.pt", map_location="cpu"))
         head.eval()

@@ -76,3 +76,64 @@ def test_train_head_and_judge(tiny_gemma, tmp_path, monkeypatch):
     assert ok["success"] is True
     assert clf.judge({"category": "vegetables"}, meat)["success"] is False
     assert clf.judge({"category": "pizza"}, meat)["success"] is False
+
+
+def test_finetune_trains_encoder_and_classifier_loads_it(tiny_gemma, tmp_path, monkeypatch):
+    from vit import finetune
+    build_encoder.build(str(tiny_gemma), tmp_path / "vit")
+    _photos(tmp_path / "data", per=16)
+    before = {k: v.clone() for k, v in transformers.AutoModel.from_pretrained(tmp_path / "vit").state_dict().items()}
+    monkeypatch.setattr("sys.argv", ["finetune", "--encoder", str(tmp_path / "vit"), "--data", str(tmp_path / "data"),
+                                     "--out", str(tmp_path / "ft"), "--epochs", "25", "--batch", "8",
+                                     "--unfreeze", "1", "--workers", "0", "--lr", "1e-3", "--head-lr", "3e-2",
+                                     "--device", "cpu"])
+    finetune.main()
+    meta = json.loads((tmp_path / "ft" / "meta.json").read_text())
+    assert meta["encoder"] == "encoder" and meta["unfreeze"] == 1
+
+    after = transformers.AutoModel.from_pretrained(tmp_path / "ft" / "encoder").state_dict()
+    changed = [k for k in before if not torch.equal(before[k], after[k])]
+    assert changed and all("layers.1." in k or "post_layernorm" in k or "head" in k for k in changed)   # 뒤쪽만 학습
+
+    clf = FoodClassifier.load(tmp_path / "ft", device="cpu")            # 상대 경로 인코더를 찾아 쓴다
+    assert clf.judge({"category": "fruit"}, tmp_path / "data" / "fruit" / "3.png")["success"] is True
+    assert clf.judge({"category": "fruit"}, tmp_path / "data" / "vegetables" / "3.png")["success"] is False
+
+    # 끊긴 학습 이어 하기 — 이미 다 한 에폭은 건너뛴다
+    monkeypatch.setattr("sys.argv", [*__import__("sys").argv, "--resume"])
+    finetune.main()
+
+
+def test_partial_labels_from_app_logs(tmp_path):
+    import sqlite3
+    from vit.collect_from_app import collect
+    from vit.dataset import load_dataset
+    photos = tmp_path / "uploads"
+    photos.mkdir()
+    for name in ("a.jpg", "b.jpg", "c.jpg"):
+        Image.new("RGB", (8, 8)).save(photos / name)
+    db = tmp_path / "h.db"
+    con = sqlite3.connect(db)
+    con.execute("create table diet_mission_log (image_path text, category text, status text, confidence real)")
+    con.executemany("insert into diet_mission_log values (?,?,?,?)", [
+        (str(photos / "a.jpg"), "vegetables", "success", 0.9),
+        (str(photos / "b.jpg"), "protein", "fail", 0.8),
+        (str(photos / "c.jpg"), "fruit", "success", 0.3),        # 확신 낮음 → 제외
+        (str(photos / "gone.jpg"), "fruit", "success", 0.9),     # 사진 없음 → 제외
+        (str(photos / "a.jpg"), "vegetables", "pending", None),  # 판정 전 → 제외
+    ])
+    con.commit()
+    con.close()
+    stats = collect(db, tmp_path / "data" / "app.csv", min_conf=0.5)
+    assert (stats["written"], stats["low_confidence"], stats["missing_file"]) == (2, 1, 1)
+
+    paths, y, mask = load_dataset(tmp_path / "data" / "app.csv")
+    veg, pro = CATEGORIES.index("vegetables"), CATEGORIES.index("protein")
+    assert [p.name for p in paths] == ["a.jpg", "b.jpg"]
+    assert y[0, veg] == 1 and mask[0, veg] == 1 and mask[0].sum() == 1     # 성공: 채소만 확인됨
+    assert y[1, pro] == 0 and mask[1, pro] == 1 and mask[1].sum() == 1     # 실패: '단백질 아님'만 확인됨
+
+    # known 이 비어 있는 CSV 줄은 적히지 않은 칸을 모두 '아님'으로 본다
+    (tmp_path / "data" / "full.csv").write_text("path,labels\n../uploads/a.jpg,vegetables|home_cooked\n")
+    _, y2, m2 = load_dataset(tmp_path / "data" / "full.csv")
+    assert m2.sum() == len(CATEGORIES) and y2.sum() == 2
