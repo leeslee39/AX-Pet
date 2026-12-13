@@ -1,0 +1,5 @@
+# vit/ 전용 — 서버의 기본 requirements 와 따로 설치한다 (GPU 서버는 torch 를 CUDA 빌드로)
+torch>=2.3
+transformers>=4.50   # Gemma 3 멀티모달 지원
+pillow>=10.0
+numpy>=1.26
