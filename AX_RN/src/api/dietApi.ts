@@ -1,4 +1,4 @@
-import { API_BASE_URL } from './config';
+import { apiFetch } from './auth';
 
 export type DietMission = {
   category: string;
@@ -30,7 +30,7 @@ export type DietVerifyResponse = {
 };
 
 export const getTodayDietMission = async (userId: string): Promise<TodayDietMission> => {
-  const res = await fetch(`${API_BASE_URL}/api/diet/today/${userId}`);
+  const res = await apiFetch(`/api/diet/today/${userId}`);
   if (!res.ok) {
     return {
       mission: null,
@@ -52,7 +52,7 @@ export const verifyDietMission = async (
     type: 'image/jpeg',
   } as any);
 
-  const res = await fetch(`${API_BASE_URL}/api/diet/verify/${userId}`, {
+  const res = await apiFetch(`/api/diet/verify/${userId}`, {
     method: 'POST',
     body: form,
   });

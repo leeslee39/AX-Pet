@@ -8,3 +8,4 @@ import tempfile
 
 os.environ["SQLITE_PATH"] = os.path.join(tempfile.mkdtemp(prefix="ax-test-"), "test.db")
 os.environ.setdefault("GAME_ADMIN_KEY", "test-admin")
+os.environ.setdefault("AUTH_MODE", "off")   # 기존 기능 테스트는 토큰 없이. 인증은 test_auth.py 에서 따로 본다

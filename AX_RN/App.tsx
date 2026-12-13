@@ -11,6 +11,7 @@ import MainTabs from './src/screens/MainTabs';
 import PermissionScreen from './src/screens/PermissionScreen';
 import PersonaScreen from './src/screens/PersonaScreen';
 import UserInfoScreen from './src/screens/UserInfoScreen';
+import { ensureToken } from './src/api/auth';
 import { loadPersona, savePersona } from './src/storage/personaStorage';
 
 const { height } = Dimensions.get('window');
@@ -64,6 +65,8 @@ export default function App() {
         setPersonaText(stored.text);
         setCoachingUserId(stored.userId);
         setSkipToCoaching(true);
+        // 토큰 기능 이전에 가입한 사용자는 여기서 한 번 토큰을 받는다
+        await ensureToken(stored.userId).catch((e) => console.log('[App] 토큰 확인 실패:', e));
         // 기존 사용자: 펫이 없으면 부화부터, 있으면 바로 메인. 서버 오류 시 메인으로.
         let hasPet = true;
         try {

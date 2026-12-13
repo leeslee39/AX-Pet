@@ -4,7 +4,7 @@ import streamlit as st
 import httpx
 
 API_BASE = "http://localhost:8000/api"
-# 설정 API 는 관리자 키가 필요하다 (.env 의 ADMIN_KEY 와 같은 값)
+# 개발용 화면은 관리자 키로 부른다 (.env 의 ADMIN_KEY 와 같은 값) — 설정 API·다른 사용자 데이터 접근
 ADMIN_HEADERS = {"X-Admin-Key": os.environ.get("ADMIN_KEY", "")}
 TIMEOUT = 360
 
@@ -64,6 +64,7 @@ with st.sidebar:
             try:
                 resp = httpx.post(
                     f"{API_BASE}/coach/trigger/{user_id}",
+                    headers=ADMIN_HEADERS,
                     timeout=TIMEOUT,
                 )
                 plan = resp.json().get("coaching_plan", "플랜 없음")
@@ -132,7 +133,7 @@ if prompt:
 
     def _sse_stream():
         """SSE 스트림에서 token yield, choices/done은 session_state에 저장."""
-        with httpx.Client(timeout=TIMEOUT) as client:
+        with httpx.Client(timeout=TIMEOUT, headers=ADMIN_HEADERS) as client:
             with client.stream(
                 "POST",
                 f"{API_BASE}/chat/",

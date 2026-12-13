@@ -1,4 +1,4 @@
-import { API_BASE_URL } from './config';
+import { apiFetch, ensureToken, saveToken } from './auth';
 import { saveUserId } from '../storage/userStorage';
 
 export type UserProfile = {
@@ -49,7 +49,7 @@ export const createUser = async (
   const userId = generateUserId(profile.name, profile.birthDate);
   const age = calcAge(profile.birthDate);
 
-  const res = await fetch(`${API_BASE_URL}/api/users/`, {
+  const res = await apiFetch(`/api/users/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -60,8 +60,13 @@ export const createUser = async (
     }),
   });
 
-  if (!res.ok && res.status !== 409) {
+  if (res.status === 409) {
+    await ensureToken(userId); // 이미 있는 사용자 — 토큰이 없으면 받아 둔다
+  } else if (!res.ok) {
     throw new Error(`사용자 등록 실패: ${res.status}`);
+  } else {
+    const { token } = (await res.json()) as { token: string };
+    await saveToken(userId, token);
   }
 
   await saveUserId(userId);

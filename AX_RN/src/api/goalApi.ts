@@ -1,4 +1,4 @@
-import { API_BASE_URL } from './config';
+import { apiFetch } from './auth';
 
 export type LongTermGoal = {
   id: number;
@@ -14,7 +14,7 @@ export type LongTermGoal = {
 
 export const getActiveGoals = async (userId: string): Promise<LongTermGoal[]> => {
   try {
-    const res = await fetch(`${API_BASE_URL}/api/goals/${userId}`);
+    const res = await apiFetch(`/api/goals/${userId}`);
     if (!res.ok) return [];
     const data = await res.json() as { goals: LongTermGoal[] };
     return data.goals ?? [];
@@ -30,7 +30,7 @@ export const recordGoalProgress = async (
   note?: string,
 ): Promise<boolean> => {
   try {
-    const res = await fetch(`${API_BASE_URL}/api/goals/${userId}/${goalId}/progress`, {
+    const res = await apiFetch(`/api/goals/${userId}/${goalId}/progress`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ value, note }),

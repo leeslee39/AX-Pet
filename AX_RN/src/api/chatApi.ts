@@ -1,3 +1,4 @@
+import { getToken } from './auth';
 import { API_BASE_URL } from './config';
 
 export type SessionType = 'onboarding' | 'daily_coaching' | 'counseling';
@@ -90,13 +91,16 @@ export const streamChat = (
 
   xhr.timeout = 360000;
 
-  xhr.send(
-    JSON.stringify({
-      user_id: params.userId,
-      session_type: params.sessionType,
-      message: params.message,
-      history: params.history,
-      session_id: params.sessionId,
-    }),
-  );
+  const body = JSON.stringify({
+    user_id: params.userId,
+    session_type: params.sessionType,
+    message: params.message,
+    history: params.history,
+    session_id: params.sessionId,
+  });
+  // 토큰을 키체인에서 읽은 뒤 보낸다 (open 과 send 사이에만 헤더를 붙일 수 있다)
+  void getToken().then((token) => {
+    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    xhr.send(body);
+  });
 };

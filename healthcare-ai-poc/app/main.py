@@ -13,7 +13,7 @@ for _noisy in ("httpx", "httpcore", "urllib3", "sentence_transformers", "llama_i
 
 from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI
-from app.api.deps import require_admin
+from app.api.deps import require_admin, require_user
 from app.config import settings
 from app.db.sql_store import init_db
 from app.scheduler.triggers import start_scheduler, stop_scheduler
@@ -36,14 +36,16 @@ app = FastAPI(title="AI 신체활동 증진 서비스", version="0.1.0", lifespa
 
 app.include_router(routes_user.router, prefix="/api/users", tags=["users"])
 app.include_router(routes_chat.router, prefix="/api/chat", tags=["chat"])
-app.include_router(routes_coach.router, prefix="/api/coach", tags=["coach"])
+# 경로에 {user_id} 가 있는 API 는 그 사용자의 토큰이 있어야 한다 (users·chat 은 각 라우트에서 확인)
+USER = [Depends(require_user)]
+app.include_router(routes_coach.router, prefix="/api/coach", tags=["coach"], dependencies=USER)
 # LLM 주소 변경·프리패치 대기열은 관리자만 (인증 없이 열려 있으면 누구나 LLM 주소를 자기 서버로 바꿀 수 있다)
 app.include_router(routes_settings.router, prefix="/api/settings", tags=["settings"],
                    dependencies=[Depends(require_admin)])
-app.include_router(routes_pghd.router, prefix="/api/pghd", tags=["pghd"])
-app.include_router(routes_goals.router, prefix="/api/goals", tags=["goals"])
-app.include_router(routes_diet.router, prefix="/api/diet", tags=["diet"])
-app.include_router(routes_game.router, prefix="/api/game", tags=["game"])
+app.include_router(routes_pghd.router, prefix="/api/pghd", tags=["pghd"], dependencies=USER)
+app.include_router(routes_goals.router, prefix="/api/goals", tags=["goals"], dependencies=USER)
+app.include_router(routes_diet.router, prefix="/api/diet", tags=["diet"], dependencies=USER)
+app.include_router(routes_game.router, prefix="/api/game", tags=["game"], dependencies=USER)
 
 
 @app.get("/health")

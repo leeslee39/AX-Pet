@@ -23,6 +23,14 @@ class User(Base):
     created_at = Column(DateTime, default=now_kst)
 
 
+class UserToken(Base):
+    """사용자 API 토큰. 원문은 앱(키체인)에만 있고 서버에는 SHA-256 해시만 둔다."""
+    __tablename__ = "user_tokens"
+    user_id    = Column(String, ForeignKey("users.user_id"), primary_key=True)
+    token_hash = Column(String, nullable=False, unique=True)
+    created_at = Column(DateTime, default=now_kst)
+
+
 class ExerciseGoal(Base):
     __tablename__ = "exercise_goals"
     id           = Column(Integer, primary_key=True, autoincrement=True)

@@ -86,7 +86,8 @@
         {
           "motionPermission": "산책 중 걸음 수와 미니게임(발맞춰 걷기, 얼음땡)에 움직임 정보를 사용합니다."
         }
-      ]
+      ],
+      "expo-secure-store"
     ]
   }
 }

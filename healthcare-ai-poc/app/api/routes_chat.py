@@ -4,7 +4,9 @@ import uuid
 from datetime import date
 from typing import Callable
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Header
+
+from app.api.deps import check_user
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
@@ -89,7 +91,8 @@ def _run_graph(graph_input: dict, config: dict, writer_fn: Callable, meta: dict)
 
 
 @router.post("/")
-async def chat(body: ChatRequest):
+async def chat(body: ChatRequest, authorization: str | None = Header(None), x_admin_key: str | None = Header(None)):
+    check_user(body.user_id, authorization, x_admin_key, "POST /api/chat/")
     loop = asyncio.get_event_loop()
     event_queue: asyncio.Queue[dict | None] = asyncio.Queue()
 

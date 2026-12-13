@@ -3,7 +3,7 @@ import * as BackgroundFetch from 'expo-background-fetch';
 import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
 
-import { API_BASE_URL } from '../../api/config';
+import { apiFetch } from '../../api/auth';
 
 export const NOON_SYNC_TASK = 'ax-noon-pghd-sync';
 
@@ -39,7 +39,7 @@ TaskManager.defineTask(NOON_SYNC_TASK, async () => {
     const result = await aggregateRecord({ recordType: 'Steps', timeRangeFilter });
     const steps = Number(result.COUNT_TOTAL ?? 0);
 
-    await fetch(`${API_BASE_URL}/api/pghd/sync/${userId}`, {
+    await apiFetch(`/api/pghd/sync/${userId}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -53,7 +53,7 @@ TaskManager.defineTask(NOON_SYNC_TASK, async () => {
     const raw = await AsyncStorage.getItem(completionKey);
     const completions: boolean[] = raw ? JSON.parse(raw) : [];
     if (completions.some(Boolean)) {
-      await fetch(`${API_BASE_URL}/api/coach/complete/${userId}`, { method: 'POST' });
+      await apiFetch(`/api/coach/complete/${userId}`, { method: 'POST' });
     }
 
     await AsyncStorage.setItem(LAST_SYNC_KEY, todayDateStr());

@@ -1,4 +1,4 @@
-import { API_BASE_URL } from './config';
+import { apiFetch } from './auth';
 import type { PetStage } from '../game/stages';
 
 export type PetState = {
@@ -62,7 +62,7 @@ export class GameApiError extends Error {
 }
 
 const request = async <T>(path: string, init?: RequestInit): Promise<T> => {
-  const res = await fetch(`${API_BASE_URL}/api/game${path}`, {
+  const res = await apiFetch(`/api/game${path}`, {
     ...init,
     headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
   });
