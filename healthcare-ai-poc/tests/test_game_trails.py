@@ -14,6 +14,7 @@ LAT, LNG = 35.3000, 128.7000      # 다른 테스트와 겹치지 않는 곳
 @pytest.fixture(autouse=True)
 def env(monkeypatch):
     monkeypatch.setattr(routes_game, "_load_server_persona", lambda uid: None)
+    monkeypatch.setattr(routes_game.settings, "game_admin_key", "test-admin")   # 다른 테스트가 설정을 먼저 불러와도 같게
     monkeypatch.setattr(routes_game, "trace_event", lambda *a, **k: None)
     monkeypatch.setattr(routes_game.settings, "game_osm_enabled", True)
     monkeypatch.setattr(osm, "_fetch_area", _grid_fetch)

@@ -1,8 +1,11 @@
+import os
 import json
 import streamlit as st
 import httpx
 
 API_BASE = "http://localhost:8000/api"
+# 설정 API 는 관리자 키가 필요하다 (.env 의 ADMIN_KEY 와 같은 값)
+ADMIN_HEADERS = {"X-Admin-Key": os.environ.get("ADMIN_KEY", "")}
 TIMEOUT = 360
 
 st.set_page_config(page_title="AI 신체활동 코치", layout="centered")
@@ -36,7 +39,7 @@ with st.sidebar:
 
     if "ollama_url" not in st.session_state:
         try:
-            resp = httpx.get(f"{API_BASE}/settings/", timeout=5)
+            resp = httpx.get(f"{API_BASE}/settings/", headers=ADMIN_HEADERS, timeout=5)
             st.session_state.ollama_url = resp.json().get("ollama_base_url", "http://192.168.4.3:11434")
         except Exception:
             st.session_state.ollama_url = "http://192.168.4.3:11434"
@@ -47,6 +50,7 @@ with st.sidebar:
             resp = httpx.patch(
                 f"{API_BASE}/settings/ollama-url",
                 json={"base_url": new_url},
+                headers=ADMIN_HEADERS,
                 timeout=5,
             )
             st.session_state.ollama_url = resp.json()["ollama_base_url"]

@@ -54,6 +54,8 @@ class Settings(BaseSettings):
     intervene_window_days: int = 7       # 자율 개입(이행 끊김) 판단 기간
     game_claim_radius_m: float = 60.0    # 지도 스팟 수령 가능 반경(m) — GPS 오차 감안
     game_admin_key: str = ""             # 광고 스팟 등록 API 키 (비우면 등록 비활성)
+    admin_key: str = ""                  # 설정 변경 등 관리자 API 키 (X-Admin-Key). 비우면 관리자 API 비활성
+    api_docs: bool = True                # /docs·/redoc·/openapi.json 공개 여부. 운영 서버는 false
     game_osm_enabled: bool = True        # OSM 보행로로 핀을 길 위에 놓고 산책 코스를 만든다
     # Overpass 서버 — 쉼표로 여러 개 적으면 앞에서부터 차례로 시도한다
     game_osm_url: str = "https://overpass-api.de/api/interpreter,https://maps.mail.ru/osm/tools/overpass/api/interpreter"
