@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 from pathlib import Path
 from llama_index.core.llms import ChatMessage, MessageRole
@@ -70,6 +71,31 @@ def _get_reaction(messages: list, prev_field: str | None) -> str:
 
 _PROMPTS = Path(__file__).parent.parent.parent / "prompts"
 
+# ── 중복 질문 막기 ─────────────────────────────────────────────────────────────
+# 글자 2개씩 묶음(bigram)의 겹침 비율. 띄어쓰기·문장부호·앞에 붙은 반응 문구에 흔들리지 않게
+# 작은 쪽 기준(overlap coefficient)으로 잰다. 실제 로그에서 같은 질문은 0.7~0.9, 다른 질문은 0.15 이하.
+DUP_THRESHOLD = 0.5
+
+
+def _bigrams(text: str) -> set[str]:
+    s = re.sub(r"[^가-힣a-zA-Z0-9]", "", text)
+    return {s[i:i + 2] for i in range(len(s) - 1)}
+
+
+def question_similarity(a: str, b: str) -> float:
+    A, B = _bigrams(a), _bigrams(b)
+    if not A or not B:
+        return 0.0
+    return len(A & B) / min(len(A), len(B))
+
+
+def _asked_questions(messages: list) -> list[str]:
+    return [m["content"] for m in messages if m["role"] == "assistant"]
+
+
+def is_duplicate(question: str, messages: list) -> bool:
+    return any(question_similarity(question, q) >= DUP_THRESHOLD for q in _asked_questions(messages))
+
 
 def _get_llm(temperature: float, think: bool = False, model: str | None = None, num_predict: int | None = None):
     return index_llm(model=model or settings.ollama_model, temperature=temperature,
@@ -131,6 +157,9 @@ def base_interview_node(state: PersonaAgentState) -> dict:
     question = BASE_QUESTIONS[next_field]
 
     has_greeted = n_assistant > 0
+    if not has_greeted:   # 온보딩을 처음부터 다시 하면 지난번에 미리 만들어 둔 질문은 버린다
+        from app.utils.prefetch import pop_prefetched
+        pop_prefetched(state["user_id"])
     if not has_greeted:
         text = f"안녕하세요! 맞춤 코칭을 위해 몇 가지만 여쭤볼게요.\n\n{question}"
     else:
@@ -144,52 +173,82 @@ def base_interview_node(state: PersonaAgentState) -> dict:
 
 # ── 노드 3: 추가 질문 (LLM, 맥락 기반) ────────────────────────────────────────
 
+def _generate_followup(state: PersonaAgentState, rejected: list[str]) -> str:
+    """LLM 으로 추가 질문 하나를 만든다 (스트리밍하지 않음 — 중복 검사 뒤에 내보낸다)."""
+    system = (_PROMPTS / "persona_followup.txt").read_text(encoding="utf-8")
+    info_text = json.dumps(state["collected_info"], ensure_ascii=False, indent=2)
+    messages = state["messages"]
+    transcript = _to_transcript(messages)
+    remaining = 6 - state.get("followup_count", 0)
+    asked = "\n".join(f"- {q}" for q in _asked_questions(messages))
+
+    user_content = (
+        f"[수집된 정보]\n{info_text}\n\n"
+        f"[전체 대화]\n{transcript}\n\n"
+        f"[이미 한 질문 — 같은 질문은 물론, 같은 주제를 말만 바꿔 다시 묻지 마세요]\n{asked}\n\n"
+        f"[남은 추가 질문 가능 횟수]: {remaining}회"
+    )
+    # 미리 만들기(prefetch): 마지막 질문의 답을 아직 모른다 — 그 질문과 다른 주제로, 답에 기대지 않는 질문을 만든다
+    if messages and messages[-1]["role"] == "assistant":
+        user_content += (
+            f"\n\n[아직 답을 기다리는 질문]\n{messages[-1]['content']}\n"
+            "이 질문의 답은 아직 모릅니다. 이 질문과 다른 주제로, 이 답에 기대지 않는 다음 질문을 하나 만드세요."
+        )
+    if rejected:
+        user_content += "\n\n[방금 만든 질문 — 이미 한 질문과 겹쳐서 쓸 수 없음]\n" + "\n".join(f"- {q}" for q in rejected)
+
+    llm = _get_llm(settings.temp_interview, model=settings.ollama_interview_model, num_predict=settings.ollama_num_predict_question)
+    text = ""
+    for chunk in llm.stream_chat([
+        ChatMessage(role=MessageRole.SYSTEM, content=system),
+        ChatMessage(role=MessageRole.USER, content=user_content),
+    ]):
+        if chunk.delta:
+            text += chunk.delta
+    text = text.strip()
+    # 역할 레이블이 포함된 경우 첫 번째 레이블 이전 텍스트만 사용
+    for label in ("사용자:", "코치:", "AI:", "User:", "Assistant:"):
+        if label in text:
+            text = text[:text.index(label)].strip()
+            break
+    return text
+
+
 def followup_node(state: PersonaAgentState) -> dict:
-    """수집된 정보를 바탕으로 추가 질문 생성. prefetch 큐에 미리 생성된 질문이 있으면 즉시 반환."""
+    """수집된 정보를 바탕으로 추가 질문 생성. 미리 만들어 둔 질문이 있으면 그걸 쓴다.
+
+    이미 한 질문과 겹치면 버리고 다시 만든다. 두 번 다시 만들어도 겹치면
+    같은 질문을 또 하는 대신 인터뷰를 마친다(정보가 충분하다고 본다).
+    """
     from app.utils.prefetch import pop_prefetched
     prefetched = pop_prefetched(state["user_id"])
-    if prefetched:
+    if prefetched and not is_duplicate(prefetched, state["messages"]):
         write_token(prefetched)
         return {
             "followup_count": state.get("followup_count", 0) + 1,
             "messages": [{"role": "assistant", "content": prefetched}],
         }
+    if prefetched:
+        logging.getLogger(__name__).info("[persona] 미리 만든 질문이 겹쳐서 버림: %s", prefetched[:60])
 
-    system = (_PROMPTS / "persona_followup.txt").read_text(encoding="utf-8")
-    info_text = json.dumps(state["collected_info"], ensure_ascii=False, indent=2)
-    transcript = _to_transcript(state["messages"])
-    remaining = 6 - state.get("followup_count", 0)
-
-    user_content = (
-        f"[수집된 정보]\n{info_text}\n\n"
-        f"[전체 대화]\n{transcript}\n\n"
-        f"[남은 추가 질문 가능 횟수]: {remaining}회"
-    )
-
-    llm = _get_llm(settings.temp_interview, model=settings.ollama_interview_model, num_predict=settings.ollama_num_predict_question)
+    rejected: list[str] = []
+    text = ""
     try:
-        chunks = llm.stream_chat([
-            ChatMessage(role=MessageRole.SYSTEM, content=system),
-            ChatMessage(role=MessageRole.USER, content=user_content),
-        ])
-        text = ""
-        for chunk in chunks:
-            if chunk.delta:
-                text += chunk.delta
-                write_token(chunk.delta)
-        text = text.strip()
-        # 역할 레이블이 포함된 경우 첫 번째 레이블 이전 텍스트만 사용
-        for label in ("사용자:", "코치:", "AI:", "User:", "Assistant:"):
-            if label in text:
-                text = text[:text.index(label)].strip()
+        for _ in range(3):
+            text = _generate_followup(state, rejected)
+            if FOLLOWUP_DONE_MARKER in text or not is_duplicate(text, state["messages"]):
                 break
+            logging.getLogger(__name__).info("[persona] 겹치는 질문 다시 만들기: %s", text[:60])
+            rejected.append(text)
+        else:
+            return {"followup_complete": True}
     except Exception as e:
         text = f"⚠️ Ollama 연결 실패: {e}\n\n`ollama pull {settings.ollama_model}` 을 실행해주세요."
-        write_token(text)
 
     if FOLLOWUP_DONE_MARKER in text:
         return {"followup_complete": True}
 
+    write_token(text)
     return {
         "followup_count": state.get("followup_count", 0) + 1,
         "messages": [{"role": "assistant", "content": text}],
