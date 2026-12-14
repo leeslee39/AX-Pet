@@ -4,7 +4,8 @@ import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } 
 
 import { useItem, type GameState, type InventoryEntry } from '../api/gameApi';
 import PetCollection from '../components/PetCollection';
-import PetSprite, { type PetSpriteHandle } from '../components/PetSprite';
+import PetPlayground from '../components/PetPlayground';
+import { type PetSpriteHandle } from '../components/PetSprite';
 import { EFFECT_LABELS, ITEM_ORDER, itemIcon } from '../game/items';
 import { nextStage, stageLabel, type PetStage } from '../game/stages';
 
@@ -48,6 +49,7 @@ export default function PetScreen({ userId, game, onGameChange, onRefresh }: Pro
   const [busyItem, setBusyItem] = useState<string | null>(null);
   const [toast, setToast] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  const [touchingPet, setTouchingPet] = useState(false); // 펫을 만지는 동안 스크롤 멈춤
   const sprite = useRef<PetSpriteHandle>(null);
   const pet = game.pet;
 
@@ -94,15 +96,23 @@ export default function PetScreen({ userId, game, onGameChange, onRefresh }: Pro
       <StatusBar style="dark" />
       <ScrollView
         contentContainerStyle={styles.body}
+        scrollEnabled={!touchingPet}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />}
       >
         <View style={styles.hero}>
           <Text style={styles.level}>
             Lv.{pet.level} · {stageLabel(pet.stage)}
           </Text>
-          <TouchableOpacity activeOpacity={1} onPress={() => sprite.current?.play('tap')}>
-            <PetSprite ref={sprite} species={pet.species} stage={pet.stage} size={200} hungry={pet.satiety < 30} />
-          </TouchableOpacity>
+          <PetPlayground
+            spriteRef={sprite}
+            species={pet.species}
+            stage={pet.stage}
+            size={200}
+            hungry={pet.satiety < 30}
+            name={isEgg ? '알' : pet.name}
+            onTouchingChange={setTouchingPet}
+          />
+          <Text style={styles.touchHint}>톡 치거나 쓰다듬고, 꾹 눌러 안아 주세요</Text>
           <Text style={styles.name}>{isEgg ? '???' : pet.name}</Text>
           <Text style={styles.trait}>{isEgg ? '어떤 친구가 태어날까요? 간식을 먹이면 알이 자라요.' : pet.trait}</Text>
           {next && <Text style={styles.nextStage}>Lv.{next.minLevel}에 {next.label} 단계가 돼요</Text>}
@@ -183,6 +193,7 @@ const styles = StyleSheet.create({
   },
   name: { fontSize: 24, fontWeight: '800', color: '#111111' },
   trait: { fontSize: 13, color: '#888888', textAlign: 'center' },
+  touchHint: { fontSize: 11, color: '#B8A9A0', marginTop: -4 },
   nextStage: { fontSize: 12, color: '#FF6B2C', fontWeight: '600' },
   card: { backgroundColor: '#FFFFFF', borderRadius: 20, padding: 18, gap: 14 },
   cardTitle: { fontSize: 16, fontWeight: '700', color: '#111111' },

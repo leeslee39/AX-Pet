@@ -8,7 +8,7 @@ import type { PetStage } from '../game/stages';
 import PetAvatar from './PetAvatar';
 import SkinnedPet, { type SkinnedPetHandle } from './SkinnedPet';
 
-export type PetSpriteHandle = { play: (action: PetAction) => void };
+export type PetSpriteHandle = SkinnedPetHandle;
 
 type Props = {
   species: string | null;
@@ -82,6 +82,11 @@ const PetSprite = forwardRef<PetSpriteHandle, Props>(function PetSprite(
         }
         setPending((prev) => ({ kind, nonce: prev.nonce + 1 }));
       },
+      // 터치 놀이 세부 반응은 메시 펫만 (Rive·SVG 는 play 동작으로만 반응)
+      look: (x: number, y: number) => skinnedRef.current?.look(x, y),
+      rub: (s: number) => skinnedRef.current?.rub(s),
+      squish: (on: boolean) => skinnedRef.current?.squish(on),
+      release: () => skinnedRef.current?.release(),
     }),
     [riveSource, useSkinned],
   );
@@ -142,7 +147,7 @@ const PetSprite = forwardRef<PetSpriteHandle, Props>(function PetSprite(
   });
   const tilt = action.interpolate({
     inputRange: [0, 0.25, 0.5, 0.75, 1],
-    outputRange: kind === 'tap' || kind === 'talk' ? ['0deg', '-8deg', '8deg', '-4deg', '0deg'] : ['0deg', '0deg', '0deg', '0deg', '0deg'],
+    outputRange: kind === 'tap' || kind === 'talk' || kind === 'tickle' ? ['0deg', '-8deg', '8deg', '-4deg', '0deg'] : ['0deg', '0deg', '0deg', '0deg', '0deg'],
   });
 
   return (

@@ -1,6 +1,6 @@
 import { Canvas, Group, ImageShader, useClock, useImage, Vertices } from '@shopify/react-native-skia';
 import { forwardRef, useImperativeHandle, useMemo } from 'react';
-import { useDerivedValue, useSharedValue } from 'react-native-reanimated';
+import { useDerivedValue, useSharedValue, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 
 import { PET_RIGS } from '../game/petRigs';
 import type { PetAction } from '../game/petRive';
@@ -9,13 +9,27 @@ import type { PetStage } from '../game/stages';
 // PNG 한 장에 메시를 씌우고 자동 뼈대 4개(발·몸통·머리·윗부분)로 움직이는 펫.
 // 뼈 구간은 scripts/gen_pet_rigs.py 가 잰 몸 범위로 정한다. 계산은 UI 스레드(worklet)에서 매 프레임 한다.
 
-const S = 512; // 그림 좌표계
-const PAD = 80; // 점프용 위 여백
+export const S = 512; // 그림 좌표계
+export const PAD = 80; // 점프용 위 여백
 const N = 26; // 메시 해상도 (N x N 칸)
-const ACTIONS: PetAction[] = ['tap', 'eat', 'happy', 'levelUp', 'talk'];
-const ACT_DUR = [0.7, 1.2, 1.3, 1.6, 1.0];
+const ACTIONS: PetAction[] = ['tap', 'eat', 'happy', 'levelUp', 'talk', 'tickle'];
+const ACT_DUR = [0.7, 1.2, 1.3, 1.6, 1.0, 0.9];
 
-export type SkinnedPetHandle = { play: (action: PetAction) => void };
+export type SkinnedPetHandle = {
+  play: (action: PetAction) => void;
+  // 터치 놀이: 손가락 위치(펫 중심 기준 -1~1)를 바라보고, 문지르는 세기·꾹 누르기에 반응한다
+  look: (x: number, y: number) => void;
+  rub: (strength: number) => void;
+  squish: (on: boolean) => void;
+  release: () => void;
+};
+
+// 화면(뷰) 좌표의 몸 범위 [x0, y0, x1, y1] — 터치가 머리인지 몸인지 가르는 데 쓴다
+export const bodyBoxInView = (rigKey: string, size: number): [number, number, number, number] => {
+  const [x0, y0, x1, y1] = PET_RIGS[rigKey] ?? [0, 0, S, S];
+  const k = size / S;
+  return [x0 * k, (y0 + PAD) * k, x1 * k, (y1 + PAD) * k];
+};
 
 type Props = {
   image: number; // require() 한 PNG
@@ -91,6 +105,10 @@ const SkinnedPet = forwardRef<SkinnedPetHandle, Props>(function SkinnedPet(
   const clock = useClock();
   const actKind = useSharedValue(-1);
   const actStart = useSharedValue(0);
+  const lookX = useSharedValue(0);
+  const lookY = useSharedValue(0);
+  const rubV = useSharedValue(0);
+  const squishV = useSharedValue(0);
   const phase = useMemo(() => Math.random() * 10, []);
   const isEgg = stage === 'egg';
   const isHatching = stage === 'hatching';
@@ -99,6 +117,22 @@ const SkinnedPet = forwardRef<SkinnedPetHandle, Props>(function SkinnedPet(
     play: (action: PetAction) => {
       actKind.value = ACTIONS.indexOf(action);
       actStart.value = clock.value;
+    },
+    look: (x: number, y: number) => {
+      lookX.value = withSpring(Math.max(-1, Math.min(1, x)), { damping: 14, stiffness: 160 });
+      lookY.value = withSpring(Math.max(-1, Math.min(1, y)), { damping: 14, stiffness: 160 });
+    },
+    rub: (strength: number) => {
+      const v = Math.max(rubV.value, Math.min(1, strength));
+      rubV.value = withSequence(withTiming(v, { duration: 60 }), withTiming(0, { duration: 900 }));
+    },
+    squish: (on: boolean) => {
+      // 누르는 동안 천천히 눌리고, 놓으면 스프링으로 튕겨 오른다 (음수로 넘어가며 위로 늘어남)
+      squishV.value = on ? withTiming(1, { duration: 700 }) : withSpring(0, { damping: 4, stiffness: 180 });
+    },
+    release: () => {
+      lookX.value = withSpring(0, { damping: 10, stiffness: 90 });
+      lookY.value = withSpring(0, { damping: 10, stiffness: 90 });
     },
   }));
 
@@ -142,6 +176,13 @@ const SkinnedPet = forwardRef<SkinnedPetHandle, Props>(function SkinnedPet(
           hR += 0.2 * bump(0, 1);
           tR += 0.3 * Math.sin(u * 18) * (1 - u);
           if (isEgg) bR += Math.sin(u * 30) * 0.1 * (1 - u);
+        } else if (k === 5) {
+          // 간지럼: 몸을 빠르게 비틀며 꿈틀
+          const fade = 1 - u;
+          bR += Math.sin(u * 42) * 0.07 * fade;
+          bSx *= 1 + Math.sin(u * 42) * 0.03 * fade;
+          hTy += 5 * Math.abs(Math.sin(u * 21)) * fade;
+          tR += 0.25 * Math.sin(u * 30) * fade;
         } else if (k === 1) {
           hR += 0.04 * Math.sin(u * 30) * bump(0.05, 0.95);
           hTy += 12 * bump(0, 0.25) + 5 * Math.abs(Math.sin(u * 15)) * bump(0.2, 1);
@@ -160,6 +201,20 @@ const SkinnedPet = forwardRef<SkinnedPetHandle, Props>(function SkinnedPet(
         }
       }
     }
+
+    // 터치 놀이 — 손가락 쪽으로 고개(알은 몸)를 기울이고, 문지르면 윗부분이 흔들리고, 꾹 누르면 눌린다
+    const lx = lookX.value, ly = lookY.value, rb = rubV.value, sq = squishV.value;
+    if (isEgg) {
+      bR += lx * 0.12 + rb * Math.sin(t * 22) * 0.06;
+    } else {
+      hR += lx * 0.2;
+      hTy += ly * 6;
+      bR += lx * 0.04;
+      tR += rb * Math.sin(t * 24) * 0.22;
+      bSx *= 1 + rb * 0.025 * Math.sin(t * 24);
+    }
+    rSy *= 1 - 0.16 * sq;
+    rSx *= 1 + 0.1 * sq;
 
     // 아핀 행렬 [a,b,c,d,e,f] 합성: 부모 × (피벗 기준 회전·배율·이동)
     const around = (px: number, py: number, rot: number, sx: number, sy: number, ty: number) => {

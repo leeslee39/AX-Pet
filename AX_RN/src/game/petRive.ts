@@ -10,4 +10,4 @@ export const EGG_RIVE: number | null = null;
 // 상태 머신 이름과 입력 이름 — .riv 파일과 반드시 같아야 한다.
 export const RIVE_STATE_MACHINE = 'Pet';
 
-export type PetAction = 'tap' | 'eat' | 'happy' | 'levelUp' | 'talk';
+export type PetAction = 'tap' | 'eat' | 'happy' | 'levelUp' | 'talk' | 'tickle';
