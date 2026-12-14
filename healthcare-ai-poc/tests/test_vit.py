@@ -137,3 +137,72 @@ def test_partial_labels_from_app_logs(tmp_path):
     (tmp_path / "data" / "full.csv").write_text("path,labels\n../uploads/a.jpg,vegetables|home_cooked\n")
     _, y2, m2 = load_dataset(tmp_path / "data" / "full.csv")
     assert m2.sum() == len(CATEGORIES) and y2.sum() == 2
+
+
+@pytest.fixture
+def tiny_teacher(tiny_gemma, tmp_path, monkeypatch):
+    """색으로 카테고리를 가르는 작은 선생 (작은 Gemma 비전 인코더 + 분류 층)."""
+    build_encoder.build(str(tiny_gemma), tmp_path / "vit")
+    _photos(tmp_path / "data", per=16)
+    monkeypatch.setattr("sys.argv", ["train_head", "--encoder", str(tmp_path / "vit"), "--data",
+                                     str(tmp_path / "data"), "--out", str(tmp_path / "teacher"), "--epochs", "300"])
+    train_head.main()
+    return tmp_path / "teacher"
+
+
+def _tiny_student(path):
+    """다운로드 없이 쓰는 아주 작은 학생 ViT."""
+    from transformers import ViTConfig, ViTImageProcessor, ViTModel
+    torch.manual_seed(1)
+    ViTModel(ViTConfig(hidden_size=16, intermediate_size=32, num_hidden_layers=1, num_attention_heads=2,
+                       image_size=SIZE, patch_size=8)).save_pretrained(path)
+    ViTImageProcessor(size={"height": SIZE, "width": SIZE}).save_pretrained(path)
+    return path
+
+
+def _distill_args(tmp_path, teacher, out, *extra):
+    return ["distill", "--teacher", str(teacher), "--student", str(_tiny_student(tmp_path / "student-base")),
+            "--out", str(out), "--epochs", "40", "--batch", "8", "--workers", "0", "--device", "cpu",
+            "--lr", "3e-3", "--head-lr", "3e-2", *extra]
+
+
+def test_distill_student_learns_teacher_and_classifier_loads_it(tiny_teacher, tmp_path, monkeypatch):
+    from vit import distill
+    monkeypatch.setattr("sys.argv", _distill_args(tmp_path, tiny_teacher, tmp_path / "small",
+                                                  "--data", str(tmp_path / "data")))
+    distill.main()
+    meta = json.loads((tmp_path / "small" / "meta.json").read_text())
+    assert meta["student_params"] < meta["teacher_params"]                 # 학생이 더 작다
+    assert meta["fidelity"]["agreement"] >= 0.9 and meta["val_labeled"] is True
+    assert set(meta["ms_per_image"]) == {"device", "teacher", "student"}
+
+    clf = FoodClassifier.load(tmp_path / "small", device="cpu")            # 기존 판정기로 그대로 쓴다
+    assert clf.judge({"category": "fruit"}, tmp_path / "data" / "fruit" / "2.png")["success"] is True
+    assert clf.judge({"category": "fruit"}, tmp_path / "data" / "protein" / "2.png")["success"] is False
+
+    # 끊긴 학습 이어 하기
+    monkeypatch.setattr("sys.argv", [*__import__("sys").argv, "--resume"])
+    distill.main()
+
+
+def test_distill_from_unlabeled_photos_only(tiny_teacher, tmp_path, monkeypatch):
+    """라벨이 하나도 없어도 선생이 답을 달아 주므로 배울 수 있다 (선생 기준값을 그대로 쓴다)."""
+    from vit import distill
+    unl = tmp_path / "unlabeled"
+    _photos(unl, per=16)                                                   # 폴더 이름은 학습에 쓰지 않는다
+    monkeypatch.setattr("sys.argv", _distill_args(tmp_path, tiny_teacher, tmp_path / "small-u",
+                                                  "--unlabeled", str(unl), "--alpha", "0"))
+    distill.main()
+    meta = json.loads((tmp_path / "small-u" / "meta.json").read_text())
+    teacher_meta = json.loads((tiny_teacher / "meta.json").read_text())
+    assert meta["val_labeled"] is False and meta["n_train_labeled"] == 0
+    assert meta["thresholds"] == teacher_meta["thresholds"]
+    assert meta["fidelity"]["agreement"] >= 0.85
+
+
+def test_soft_bce_matches_teacher_best_at_its_own_probabilities():
+    from vit.distill import soft_bce
+    t = torch.tensor([[2.0, -1.0, 0.5]])
+    same = soft_bce(t.clone(), t, 2.0)
+    off = soft_bce(torch.tensor([[-2.0, 1.0, -0.5]]), t, 2.0)
+    assert same < off

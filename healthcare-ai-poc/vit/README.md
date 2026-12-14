@@ -81,6 +81,34 @@ python -m vit.finetune --encoder vit/models/gemma3-vit --head vit/models/food-he
 - 에폭마다 검증 평균 AP가 가장 좋은 모델만 `encoder/`, `head.pt`, `meta.json` 으로 저장한다. 끊기면 `--resume`.
 - 결과 폴더는 아래 판정기로 그대로 불러 쓴다.
 
+
+## 2-3. 지식 증류 — 작은 ViT 로 줄이기
+
+파인튜닝한 큰 판정기(선생, 약 4억 파라미터)가 판정하는 법을 작은 ViT(학생, DeiT-Tiny 약 570만)에게 가르친다.
+학생은 선생보다 수십 배 작아서 CPU·휴대폰에서도 빠르게 돌고, 결과 폴더 형식이 같아 `FoodClassifier.load()` 로 그대로 쓴다.
+
+```bash
+python -m vit.distill --teacher vit/models/food-ft --data vit/data/app.csv \
+    --unlabeled uploads/diet --out vit/models/food-tiny --epochs 30
+```
+
+학생은 세 가지를 함께 배운다.
+
+| 손실 | 무엇을 | 비중 |
+|---|---|---|
+| 선생 확률 (soft label) | 카테고리마다 선생 확률을 따라간다. 애매한 사진의 애매함까지 배운다 | `1 - --alpha` |
+| 임베딩 맞추기 (feature) | 학생 임베딩을 선생 차원으로 옮겨 방향을 맞춘다 (투영 층은 학습 뒤 버린다) | `--beta` |
+| 정답 라벨 (hard label) | 라벨이 있는 칸만 (`dataset.py` 의 mask) | `--alpha` |
+
+- **라벨 없는 사진도 쓴다** (`--unlabeled`, 여러 번 줄 수 있다). 선생이 라벨을 대신 달아 주므로 앱에 올라온 식단 사진 전부가 학습 데이터가 된다.
+  라벨 있는 사진이 하나도 없으면 선생의 판정 기준값을 그대로 쓰고, '선생과 같은 판정 비율'로 가장 좋은 학생을 고른다.
+- **선생과 학생은 매번 같은 자른 사진을 본다.** 선생 출력을 미리 계산해 두면 빠르지만, 자를 때마다 달라지는 선생 답을 못 배워 성능이 떨어진다
+  (Beyer et al., *Knowledge distillation: A good teacher is patient and consistent*, 2022). 그래서 증류는 에폭을 길게(30 이상) 잡는다.
+- `--temperature` (기본 2): 높을수록 선생의 애매함을 더 많이 전한다. 손실에 T² 를 곱해 온도가 바뀌어도 학습 세기가 비슷하다 (Hinton et al., 2015).
+- 학생은 `--student` 로 바꿀 수 있다 — `facebook/deit-small-patch16-224`(2200만, 더 정확), `WinKawaks/vit-tiny-patch16-224` 등 Hugging Face ViT 계열.
+- `meta.json` 에 선생·학생 파라미터 수, 사진 한 장 처리 시간, 선생과 같은 판정 비율(`fidelity`, 카테고리별)이 남는다.
+  학생을 실제로 쓰기 전에 `fidelity.agreement` 와 검증 AP 를 선생과 비교할 것.
+
 ## 3. 판정
 
 ```python
