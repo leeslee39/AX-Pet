@@ -8,13 +8,10 @@ import MapView, { Circle, Marker } from 'react-native-maps';
 import {
   claimSpot,
   GameApiError,
-  getSpots,
-  getTrails,
   getWalkState,
   type GameState,
   type MapSpot,
   type Trail,
-  type TrailsResponse,
 } from '../api/gameApi';
 import AdPhoto from '../components/AdPhoto';
 import MiniGameHost from '../components/minigames/MiniGameHost';
@@ -27,6 +24,7 @@ import WalkMoments from '../components/walk/WalkMoments';
 import WalkSummary from '../components/walk/WalkSummary';
 import { distanceM, distanceToLineM, type LatLng } from '../game/geo';
 import { itemIcon } from '../game/items';
+import { useMapFeed } from '../game/useMapFeed';
 import { stageLabel } from '../game/stages';
 import { watchLocation } from '../game/watchLocation';
 import { beginWalk, closeSummary, finishWalk, setToday, useWalk } from '../game/walkEngine';
@@ -40,14 +38,9 @@ type Props = {
   onOpenCoaching: () => void;
 };
 
-const SPOT_REFETCH_M = 150;
-const TRAIL_REFETCH_M = 300;
-const TRAIL_POLL_MS = 6000; // 서버가 산책로를 만드는 동안 다시 조회하는 간격
 const LEAVE_M = 60; // 산책로에서 이만큼 떨어져야 '나갔다'고 본다
 const MAX_WALK_MPS = 3.4; // 이보다 빠르면 차를 타고 지나가는 것
 const START_RETRY_MS = 15_000;
-
-const NO_TRAILS: TrailsResponse = { trails: [], pending: 0, start_radius_m: 30, exp_multiplier: 5 };
 
 const regionAt = (c: LatLng) => ({ latitude: c.lat, longitude: c.lng, latitudeDelta: 0.006, longitudeDelta: 0.006 });
 
@@ -55,15 +48,12 @@ export default function MapScreen({ userId, active, game, onGameChange, onOpenCo
   const walk = useWalk();
   const [coords, setCoords] = useState<LatLng | null>(null);
   const [permissionDenied, setPermissionDenied] = useState(false);
-  const [spots, setSpots] = useState<MapSpot[]>([]);
-  const [radius, setRadius] = useState(60);
+  // 지도에 보이는 곳의 간식·산책로 — 지도를 움직이면 실시간으로 채워진다
+  const feed = useMapFeed(userId, active);
+  const { spots, trails, claimRadius: radius, startRadius, multiplier } = feed;
   const [selected, setSelected] = useState<MapSpot | null>(null);
   const [claiming, setClaiming] = useState(false);
   const [toast, setToast] = useState<{ title: string; body?: string } | null>(null);
-  const [trailInfo, setTrailInfo] = useState<TrailsResponse>(NO_TRAILS);
-  const [trailsLoaded, setTrailsLoaded] = useState(false);
-  const spotsAt = useRef<LatLng | null>(null);
-  const trailsAt = useRef<LatLng | null>(null);
   const speed = useRef(0);
   const leftTrail = useRef<string | null>(null); // 방금 마친 산책로 — 멀어지기 전에는 저절로 다시 시작하지 않는다
   const lastTrail = useRef<string | null>(null);
@@ -79,33 +69,6 @@ export default function MapScreen({ userId, active, game, onGameChange, onOpenCo
     clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(null), body ? 4000 : 2400);
   }, []);
-
-  const fetchSpots = useCallback(
-    async (at: LatLng) => {
-      spotsAt.current = at;
-      try {
-        const res = await getSpots(userId, at.lat, at.lng);
-        setSpots(res.spots);
-        setRadius(res.claim_radius_m);
-      } catch (e) {
-        console.log('[MapScreen] spots load 실패:', e);
-      }
-    },
-    [userId],
-  );
-
-  const fetchTrails = useCallback(
-    async (at: LatLng) => {
-      trailsAt.current = at;
-      try {
-        setTrailInfo(await getTrails(userId, at.lat, at.lng));
-        setTrailsLoaded(true);
-      } catch (e) {
-        console.log('[MapScreen] 산책로 조회 실패:', e);
-      }
-    },
-    [userId],
-  );
 
   // 위치 추적: 탭이 활성일 때만 구독
   useEffect(() => {
@@ -124,22 +87,14 @@ export default function MapScreen({ userId, active, game, onGameChange, onOpenCo
         const next = { lat: pos.coords.latitude, lng: pos.coords.longitude };
         speed.current = pos.coords.speed ?? 0;
         setCoords(next);
-        if (!spotsAt.current || distanceM(spotsAt.current, next) > SPOT_REFETCH_M) void fetchSpots(next);
-        if (!trailsAt.current || distanceM(trailsAt.current, next) > TRAIL_REFETCH_M) void fetchTrails(next);
+        feed.setUserLocation(next);
       });
     })();
     return () => {
       cancelled = true;
       stop?.();
     };
-  }, [active, userId, fetchSpots, fetchTrails]);
-
-  // 서버가 산책로를 만드는 중이면 준비될 때까지 다시 조회
-  useEffect(() => {
-    if (!active || !trailInfo.pending) return;
-    const t = setTimeout(() => trailsAt.current && void fetchTrails(trailsAt.current), TRAIL_POLL_MS);
-    return () => clearTimeout(t);
-  }, [active, trailInfo, fetchTrails]);
+  }, [active, userId, feed.setUserLocation]);
 
   // 산책이 시작되거나 끝나면 오늘 기록과 산책로 진행을 새로 받는다
   useEffect(() => {
@@ -149,8 +104,8 @@ export default function MapScreen({ userId, active, game, onGameChange, onOpenCo
     getWalkState(userId)
       .then((res) => setToday(res.today))
       .catch((e) => console.log('[MapScreen] 오늘 산책 기록 조회 실패:', e));
-    if (trailsAt.current) void fetchTrails(trailsAt.current);
-  }, [userId, walk.walking, fetchTrails]);
+    feed.refreshTrails();
+  }, [userId, walk.walking, feed.refreshTrails]);
 
   // 앱을 켜면 예전 위치가 먼저 올 수 있다 — 지도를 직접 움직이기 전까지는 크게 옮겨진 내 위치를 따라간다
   useEffect(() => {
@@ -169,11 +124,11 @@ export default function MapScreen({ userId, active, game, onGameChange, onOpenCo
   const byDistance = useMemo(
     () =>
       coords
-        ? trailInfo.trails
+        ? trails
             .map((trail) => ({ trail, distance: distanceToLineM(coords, trail.polyline) }))
             .sort((a, b) => a.distance - b.distance)
         : [],
-    [coords, trailInfo],
+    [coords, trails],
   );
 
   // 산책로 근처로 걸어오면 저절로 산책 시작
@@ -183,7 +138,7 @@ export default function MapScreen({ userId, active, game, onGameChange, onOpenCo
     if (!left || left.distance > LEAVE_M) leftTrail.current = null;
 
     const target = byDistance.find(
-      (t) => t.distance <= trailInfo.start_radius_m && t.trail.trail_id !== leftTrail.current,
+      (t) => t.distance <= startRadius && t.trail.trail_id !== leftTrail.current,
     );
     if (!target || target.trail.trail_id === currentTrailId) return;
     // 다른 산책로를 걷는 중이면 그 길에서 충분히 벗어난 뒤에만 갈아탄다
@@ -199,13 +154,13 @@ export default function MapScreen({ userId, active, game, onGameChange, onOpenCo
       .catch((e) => {
         nextStartAt.current = Date.now() + START_RETRY_MS;
         // 자정이 지나 산책로가 바뀌었거나 이미 걸은 길
-        if (e instanceof GameApiError && (e.status === 404 || e.status === 409)) void fetchTrails(coords);
+        if (e instanceof GameApiError && (e.status === 404 || e.status === 409)) feed.refreshTrails();
         console.log('[MapScreen] 산책 자동 시작 실패:', e);
       })
       .finally(() => {
         starting.current = false;
       });
-  }, [active, coords, byDistance, trailInfo.start_radius_m, currentTrailId, walk.route, walk.game, userId, fetchTrails, showToast]);
+  }, [active, coords, byDistance, startRadius, currentTrailId, walk.route, walk.game, userId, feed.refreshTrails, showToast]);
 
   const showTrail = (trail: Trail) =>
     mapRef.current?.fitToCoordinates(
@@ -240,7 +195,7 @@ export default function MapScreen({ userId, active, game, onGameChange, onOpenCo
     try {
       const res = await claimSpot(userId, selected.spot_id, coords.lat, coords.lng);
       onGameChange(res);
-      setSpots((prev) => prev.filter((s) => s.spot_id !== selected.spot_id));
+      feed.removeSpot(selected.spot_id);
       const got = `${itemIcon(res.spot.item_id)} ${res.spot.title.replace(/ .*/, '')} ×${res.spot.qty}`;
       const exp = res.spot.bonus_exp ? ` · 경험치 +${res.spot.bonus_exp}` : '';
       const stageMsg = res.stage_up && res.pet ? stageUpMessage(res.stage_up, res.pet.name) : '';
@@ -252,7 +207,7 @@ export default function MapScreen({ userId, active, game, onGameChange, onOpenCo
     } catch (e) {
       // 공유 간식은 먼저 간 사람 것 — 이미 없어진 핀은 지운다
       if (e instanceof GameApiError && e.status === 409) {
-        setSpots((prev) => prev.filter((s) => s.spot_id !== selected.spot_id));
+        feed.removeSpot(selected.spot_id);
         setSelected(null);
       }
       showToast(e instanceof Error ? e.message : '받지 못했어요.');
@@ -293,6 +248,8 @@ export default function MapScreen({ userId, active, game, onGameChange, onOpenCo
         style={StyleSheet.absoluteFill}
         initialRegion={regionAt(coords)}
         onPanDrag={() => (panned.current = true)}
+        onRegionChange={feed.onRegionChange}
+        onRegionChangeComplete={feed.onRegionChangeComplete}
         showsUserLocation
         showsPointsOfInterest={false}
         followsUserLocation={walk.walking}
@@ -304,7 +261,7 @@ export default function MapScreen({ userId, active, game, onGameChange, onOpenCo
           strokeColor="rgba(255,107,44,0.5)"
           fillColor="rgba(255,107,44,0.08)"
         />
-        <TrailLines trails={trailInfo.trails} />
+        <TrailLines trails={trails} />
         {walk.route?.events.map((e) => (
           <Marker
             key={`ev-${walk.route?.route_id}-${e.idx}-${e.done}`}
@@ -344,6 +301,13 @@ export default function MapScreen({ userId, active, game, onGameChange, onOpenCo
         <Text style={styles.topSub}>남은 간식 {spots.length}개 · 반경 {radius}m 안에서 줍기</Text>
         <TodayWorkout userId={userId} active={active} onOpen={onOpenCoaching} />
       </View>
+
+      {(feed.loading || feed.zoomedOut) && (
+        <View style={styles.feedPill} pointerEvents="none">
+          {feed.loading && <ActivityIndicator size="small" color="#FF6B2C" />}
+          <Text style={styles.feedPillText}>{feed.zoomedOut ? '확대하면 간식과 산책로가 더 보여요' : '이 근처를 불러오는 중'}</Text>
+        </View>
+      )}
 
       <View style={styles.bottom} pointerEvents="box-none">
         <View style={styles.bottomRow} pointerEvents="box-none">
@@ -435,9 +399,9 @@ export default function MapScreen({ userId, active, game, onGameChange, onOpenCo
         ) : (
           <TrailPanel
             nearest={byDistance[0] ?? null}
-            pending={!trailsLoaded || trailInfo.pending > 0}
-            startRadius={trailInfo.start_radius_m}
-            multiplier={trailInfo.exp_multiplier}
+            pending={feed.trailsPending}
+            startRadius={startRadius}
+            multiplier={multiplier}
             today={walk.today}
             onShow={showTrail}
             onStart={handleStart}
@@ -500,6 +464,19 @@ const styles = StyleSheet.create({
   },
   topTitle: { fontSize: 16, fontWeight: '800', color: '#111111' },
   topSub: { fontSize: 12, color: '#888888', marginTop: 2 },
+  feedPill: {
+    position: 'absolute',
+    alignSelf: 'center',
+    bottom: 300,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(255,255,255,0.95)',
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  feedPillText: { fontSize: 12, fontWeight: '600', color: '#7A6C80' },
   bottom: { position: 'absolute', left: 12, right: 12, bottom: 12, gap: 10 },
   bottomRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' },
   badgePet: { marginTop: -11 }, // PetSprite 위쪽의 점프 여백만큼 당긴다
