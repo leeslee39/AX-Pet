@@ -24,6 +24,10 @@ from app.api import routes_user, routes_chat, routes_coach, routes_settings, rou
 async def lifespan(app: FastAPI):
     init_db()
     start_scheduler()
+    # 지침 검색용 임베딩 모델을 미리 올려 둔다 — 안 하면 재시작 뒤 첫 검색이 약 20초 걸린다
+    import threading
+    from app.rag.embedding import get_embed_model
+    threading.Thread(target=get_embed_model, daemon=True, name="embed-warmup").start()
     yield
     stop_scheduler()
 

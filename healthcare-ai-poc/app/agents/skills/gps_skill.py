@@ -1,5 +1,6 @@
 """GPS 스킬 — 앱에 실시간 현재 위치를 요청 후 최근 LocationHistory 조회."""
 from app.agents.skills.base import SkillResult
+from app.config import settings
 
 name = "gps"
 description = "앱에서 현재 위치를 받아 최근 운동 위치·경로 데이터 조회 (날씨·야외운동 추천에 활용)"
@@ -13,8 +14,12 @@ def run(user_id: str, days: int = 7, **kwargs) -> SkillResult:
     from app.utils.sync_events import wait_for_gps_sync
 
     # 앱에 실시간 위치 요청 → 앱이 POST /api/pghd/gps 할 때까지 대기 (PGHD와 동일 패턴)
-    write_event({"type": "gps_request"})
-    wait_for_gps_sync(user_id, timeout=10.0)
+    # 앱과 실시간으로 연결된 상담에서만 잠깐 기다린다. 코칭 스케줄 같은 백그라운드 호출은 앱이 답할 수 없어
+    # 매번 10초를 그냥 기다렸다(12/1 이후 앱 응답 0건). 그때는 저장된 데이터를 바로 쓴다.
+    from app.utils.streaming import _event_writer
+    if _event_writer.get() is not None:
+        write_event({"type": "gps_request"})
+        wait_for_gps_sync(user_id, timeout=settings.live_sync_wait_s)
 
     session = get_session()
     try:

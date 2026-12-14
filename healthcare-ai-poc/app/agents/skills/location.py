@@ -21,7 +21,7 @@ log = logging.getLogger("gps")
 
 
 def resolve_current_location(
-    user_id: str, *, request: bool = True, timeout: float = 15.0, max_age_min: int | None = 5
+    user_id: str, *, request: bool = True, timeout: float | None = None, max_age_min: int | None = 5
 ):
     """위치 한 건을 반환 (없으면 None). 동작·신선도 정책은 모듈 docstring 참고."""
     from app.db.sql_store import get_session, LocationHistory
@@ -29,6 +29,9 @@ def resolve_current_location(
     from app.utils.timeutil import now_kst
 
     live = _event_writer.get() is not None  # 라이브 스트리밍(앱 연결) 여부
+    if timeout is None:
+        from app.config import settings
+        timeout = settings.live_sync_wait_s
 
     synced = False
     if request and live:

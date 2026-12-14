@@ -134,6 +134,9 @@ def init_db():
     with engine.begin() as conn:   # 공유 간식(n:)은 스팟당 수령 기록이 하나만 — 동시에 눌러도 한 명만 받는다
         conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ux_spot_claims_shared "
                           "ON spot_claims(spot_id) WHERE spot_id LIKE 'n:%'"))
+        # 운영자 이벤트 간식(e:)도 선착순 — 동시에 눌러도 한 명만
+        conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ux_spot_claims_event "
+                          "ON spot_claims(spot_id) WHERE spot_id LIKE 'e:%'"))
 
 
 def _migrate_add_columns():

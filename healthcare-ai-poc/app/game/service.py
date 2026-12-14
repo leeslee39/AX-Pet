@@ -352,7 +352,8 @@ def _spawn_spot(slot: str, i: int, j: int, tiles: dict | None = None) -> dict | 
 
 def _sponsored_to_dict(s: SponsoredSpot) -> dict:
     return {
-        "spot_id": f"s:{s.id}", "kind": "sponsored", "lat": s.lat, "lng": s.lng,
+        # 광고주 없이 운영자가 놓은 스팟은 '이벤트' — 앱에서 일반 간식(주황 핀)처럼 보인다
+        "spot_id": f"s:{s.id}", "kind": "sponsored" if s.sponsor else "event", "lat": s.lat, "lng": s.lng,
         "item_id": s.item_id, "qty": s.qty, "bonus_exp": s.bonus_exp,
         "title": s.title, "sponsor": s.sponsor, "message": s.message,
         "image_url": ad_photos.photo_url(s.id), "image_credit": ad_photos.photo_credit(s.id),
@@ -399,19 +400,27 @@ def nearby_spots(session: Session, user_id: str, lat: float, lng: float,
         _sponsored_to_dict(s) for s in _active_sponsored(session)
         if haversine_m(lat, lng, s.lat, s.lng) <= sponsored_radius_m
     ]
-    keys = {s["spot_id"]: _claim_key(s["spot_id"], day) for s in ads}
+    keys = {s["spot_id"]: _claim_key(s["spot_id"], day, s["kind"] == "event") for s in ads}
     mine = {
         c.spot_id for c in session.query(SpotClaim.spot_id)
         .filter(SpotClaim.user_id == user_id, SpotClaim.spot_id.in_(list(keys.values())))
     }
-    spots += [s for s in ads if keys[s["spot_id"]] not in mine]
+    # 이벤트 간식은 누가 가져갔든 사라진다 (선착순)
+    events_taken = {
+        c.spot_id for c in session.query(SpotClaim.spot_id)
+        .filter(SpotClaim.spot_id.in_([k for k in keys.values() if k.startswith("e:")]))
+    }
+    spots += [s for s in ads if keys[s["spot_id"]] not in mine and keys[s["spot_id"]] not in events_taken]
     for s in spots:
         s["distance_m"] = round(haversine_m(lat, lng, s["lat"], s["lng"]))
     return spots
 
 
-def _claim_key(spot_id: str, day: date) -> str:
-    """수령 기록 키. 광고 스팟은 하루 1회라 날짜를 붙인다 (랜덤 스팟 id 에는 이미 날짜가 있다)."""
+def _claim_key(spot_id: str, day: date, event: bool = False) -> str:
+    """수령 기록 키. 광고 스팟은 하루 1회라 날짜를 붙인다 (랜덤 스팟 id 에는 이미 날짜가 있다).
+    운영자 이벤트 간식은 모두 통틀어 한 번(선착순) — 'e:<id>' 하나만 남는다."""
+    if event:
+        return f"e:{spot_id.partition(':')[2]}"
     return f"{spot_id}@{day.isoformat()}" if spot_id.startswith("s:") else spot_id
 
 
@@ -465,11 +474,13 @@ def claim_spot(session: Session, user_id: str, spot_id: str, lat: float, lng: fl
         distance = min(distance, haversine_m(lat, lng, alt[0], alt[1]))
     if distance > radius_m:
         raise GameError(f"조금 더 가까이 가야 해요 (약 {round(distance)}m 남음).")
-    key = _claim_key(spot_id, today_kst())
+    event = spot.get("kind") == "event"
+    key = _claim_key(spot_id, today_kst(), event)
     if session.query(SpotClaim).filter_by(user_id=user_id, spot_id=key).first():
-        raise GameError("오늘은 이미 받았어요. 내일 다시 오세요!" if spot_id.startswith("s:")
+        raise GameError("오늘은 이미 받았어요. 내일 다시 오세요!" if spot_id.startswith("s:") and not event
                         else "이미 받은 보상이에요.", 409)
-    shared = spot_id.startswith("n:")       # 노이즈 간식은 모두가 공유 — 먼저 간 사람 것
+    # 노이즈 간식·운영자 이벤트 간식은 모두가 공유 — 먼저 간 사람 것
+    shared = spot_id.startswith("n:") or event
     if shared and session.query(SpotClaim).filter_by(spot_id=key).first():
         raise GameError("다른 친구가 먼저 가져갔어요.", 409)
 

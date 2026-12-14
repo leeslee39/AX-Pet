@@ -24,7 +24,10 @@ class Settings(BaseSettings):
     ollama_interview_model: str = "gemma4:26b"  # 질문 생성 전용 (followup_node) — 프리패치로 속도 커버
     ollama_timeout: float = 300.0
     ollama_keep_alive: int = -1          # -1: VRAM에 영구 유지
-    ollama_num_ctx: int = 2048           # KV cache 크기 — 짧은 대화에 충분
+    # 모든 Ollama 호출에 같은 값을 보낸다. 호출마다 다르거나 비어 있으면(모델 기본 256K) Ollama 가
+    # 모델을 내렸다 다시 올린다(한 번에 약 4초). 상담 프롬프트(대화+페르소나+검색 결과)가 들어갈 만큼.
+    ollama_num_ctx: int = 16384
+    live_sync_wait_s: float = 3.0        # 상담 중 앱에 실시간 위치·건강 데이터를 요청하고 기다리는 최대 시간
     ollama_num_predict_extract: int = 256   # JSON 출력은 짧음
     ollama_num_predict_question: int = 150  # 질문 1개 분량
     ollama_think: bool = False

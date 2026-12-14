@@ -376,7 +376,7 @@ export default function MapScreen({ userId, active, game, onGameChange, onOpenCo
                 <Text style={styles.sheetSub}>
                   {selected.qty}개{selected.bonus_exp ? ` · 경험치 +${selected.bonus_exp}` : ''} · {selectedDistance}m 거리
                 </Text>
-                {selected.kind === 'random' && <Text style={styles.sheetSub}>먼저 도착한 사람이 가져가요</Text>}
+                {selected.kind !== 'sponsored' && <Text style={styles.sheetSub}>먼저 도착한 사람이 가져가요</Text>}
               </View>
             </View>
             <TouchableOpacity

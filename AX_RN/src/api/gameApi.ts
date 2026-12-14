@@ -37,7 +37,7 @@ export type GameState = {
 
 export type MapSpot = {
   spot_id: string;
-  kind: 'random' | 'sponsored';
+  kind: 'random' | 'sponsored' | 'event'; // event: 운영자가 직접 놓은 간식 (일반 간식처럼 보인다)
   lat: number;
   lng: number;
   item_id: string;

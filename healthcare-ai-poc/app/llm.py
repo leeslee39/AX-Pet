@@ -72,7 +72,7 @@ def index_llm(
 
     from llama_index.llms.ollama import Ollama
 
-    extra: dict = {}
+    extra: dict = {"num_ctx": settings.ollama_num_ctx}   # 모델 재로드 방지 — config 설명 참고
     if num_predict:
         extra["num_predict"] = num_predict
     return Ollama(
@@ -111,6 +111,7 @@ def chat_llm(*, model: str | None = None, temperature: float = 0.1, tools=None):
             base_url=settings.ollama_base_url,
             temperature=temperature,
             keep_alive=settings.ollama_keep_alive,
+            num_ctx=settings.ollama_num_ctx,   # 모델 재로드 방지 — config 설명 참고
             client_kwargs={"timeout": settings.ollama_timeout},
         )
     return llm.bind_tools(tools) if tools else llm
@@ -162,7 +163,7 @@ def raw_tool_call(messages: list[dict], tools: list[dict], temperature: float = 
                 "tools": tools,
                 "stream": False,
                 "keep_alive": settings.ollama_keep_alive,
-                "options": {"temperature": temperature},
+                "options": {"temperature": temperature, "num_ctx": settings.ollama_num_ctx},
             },
             timeout=settings.ollama_timeout,
         )
@@ -225,7 +226,7 @@ def raw_vision(prompt: str, image_b64: str, temperature: float = 0.0) -> str:
                 "messages": [{"role": "user", "content": prompt, "images": [image_b64]}],
                 "stream": False,
                 "keep_alive": settings.ollama_keep_alive,
-                "options": {"temperature": temperature},
+                "options": {"temperature": temperature, "num_ctx": settings.ollama_num_ctx},
             },
             timeout=settings.ollama_timeout,
         )
@@ -264,7 +265,7 @@ def raw_text(messages: list[dict], temperature: float = 0.0) -> str:
                 "messages": messages,
                 "stream": False,
                 "keep_alive": settings.ollama_keep_alive,
-                "options": {"temperature": temperature},
+                "options": {"temperature": temperature, "num_ctx": settings.ollama_num_ctx},
             },
             timeout=settings.ollama_timeout,
         )

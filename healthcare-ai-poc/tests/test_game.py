@@ -176,3 +176,25 @@ def test_feeding_reports_stage_up():
     r = client.post(f"/api/game/use/{uid}", json={"item_id": "snack_cookie"}).json()
     assert r["stage_up"] == "hatching"
     assert r["pet"]["stage"] == "hatching"
+
+
+def test_event_snack_is_first_come_for_everyone():
+    """운영자가 놓은 이벤트 간식(광고주 없음)은 주황 일반 간식처럼 보이고, 한 명이 가져가면 모두에게서 사라진다."""
+    from app.db.sql_store import get_session
+    from app.game import service
+    s = get_session()
+    spot = service.create_sponsored_spot(s, lat=37.4552767, lng=127.1339409, sponsor="", title="AI공학관 간식",
+                                         item_id="treat_premium", qty=1)
+    s.commit()
+    sid = f"s:{spot.id}"
+    s.close()
+    for uid in ("ev-a", "ev-b"):
+        _make_user(uid)
+    near = lambda uid: [x for x in client.get(f"/api/game/spots/{uid}?lat=37.4552767&lng=127.1339409").json()["spots"]
+                        if x["spot_id"] == sid]
+    assert near("ev-a")[0]["kind"] == "event" and near("ev-b")
+    r = client.post("/api/game/spots/ev-a/claim", json={"spot_id": sid, "lat": 37.4552767, "lng": 127.1339409})
+    assert r.status_code == 200
+    r = client.post("/api/game/spots/ev-b/claim", json={"spot_id": sid, "lat": 37.4552767, "lng": 127.1339409})
+    assert r.status_code == 409 and "먼저" in r.json()["detail"]
+    assert near("ev-a") == [] and near("ev-b") == []
