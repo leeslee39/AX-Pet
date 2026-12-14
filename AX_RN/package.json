@@ -29,6 +29,7 @@
   },
   "devDependencies": {
     "@types/react": "~19.1.10",
+    "patch-package": "^8.0.0",
     "typescript": "~5.9.2"
   },
   "scripts": {
@@ -36,7 +37,8 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "export:pet-svg": "node scripts/export-pet-svg.mjs"
+    "export:pet-svg": "node scripts/export-pet-svg.mjs",
+    "postinstall": "patch-package"
   },
   "private": true
 }

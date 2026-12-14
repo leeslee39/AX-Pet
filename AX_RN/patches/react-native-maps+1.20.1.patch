@@ -1,0 +1,19 @@
+diff --git a/node_modules/react-native-maps/ios/AirMaps/AIRMap.m b/node_modules/react-native-maps/ios/AirMaps/AIRMap.m
+index 07a4638..70ad6c6 100644
+--- a/node_modules/react-native-maps/ios/AirMaps/AIRMap.m
++++ b/node_modules/react-native-maps/ios/AirMaps/AIRMap.m
+@@ -135,7 +135,13 @@ - (void)insertReactSubview:(id<RCTComponent>)subview atIndex:(NSInteger)atIndex
+             [self insertReactSubview:(UIView *)childSubviews[i] atIndex:atIndex];
+         }
+     }
+-    [_reactSubviews insertObject:(UIView *)subview atIndex:(NSUInteger) atIndex];
++    // AX 패치: 새 아키텍처(레거시 인터롭)에서는 자식 목록이 어긋난 채 범위를 넘는 위치로 끼워 넣기가 올 수 있다.
++    // 그대로 넣으면 NSRangeException 으로 앱이 죽는다(지도를 움직이며 핀·산책로가 늘 때) — 끝으로 맞춘다.
++    if ([_reactSubviews containsObject:(UIView *)subview]) {
++        [_reactSubviews removeObject:(UIView *)subview];
++    }
++    NSUInteger safeIndex = MIN((NSUInteger)MAX(atIndex, (NSInteger)0), _reactSubviews.count);
++    [_reactSubviews insertObject:(UIView *)subview atIndex:safeIndex];
+ }
+ #pragma clang diagnostic pop
+ 
