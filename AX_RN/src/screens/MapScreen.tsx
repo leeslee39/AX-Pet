@@ -20,6 +20,7 @@ import AdPhoto from '../components/AdPhoto';
 import MiniGameHost from '../components/minigames/MiniGameHost';
 import PetSprite from '../components/PetSprite';
 import TrailLines from '../components/walk/TrailLines';
+import TodayWorkout from '../components/TodayWorkout';
 import TrailPanel from '../components/walk/TrailPanel';
 import WalkHud from '../components/walk/WalkHud';
 import WalkMoments from '../components/walk/WalkMoments';
@@ -36,6 +37,7 @@ type Props = {
   active: boolean; // 탭이 보일 때만 위치 추적
   game: GameState;
   onGameChange: (next: GameState) => void;
+  onOpenCoaching: () => void;
 };
 
 const SPOT_REFETCH_M = 150;
@@ -49,7 +51,7 @@ const NO_TRAILS: TrailsResponse = { trails: [], pending: 0, start_radius_m: 30, 
 
 const regionAt = (c: LatLng) => ({ latitude: c.lat, longitude: c.lng, latitudeDelta: 0.006, longitudeDelta: 0.006 });
 
-export default function MapScreen({ userId, active, game, onGameChange }: Props) {
+export default function MapScreen({ userId, active, game, onGameChange, onOpenCoaching }: Props) {
   const walk = useWalk();
   const [coords, setCoords] = useState<LatLng | null>(null);
   const [permissionDenied, setPermissionDenied] = useState(false);
@@ -340,6 +342,7 @@ export default function MapScreen({ userId, active, game, onGameChange }: Props)
       <View style={styles.topBar}>
         <Text style={styles.topTitle}>{walk.walking ? '산책 중' : '오늘의 산책 지도'}</Text>
         <Text style={styles.topSub}>남은 간식 {spots.length}개 · 반경 {radius}m 안에서 줍기</Text>
+        <TodayWorkout userId={userId} active={active} onOpen={onOpenCoaching} />
       </View>
 
       <View style={styles.bottom} pointerEvents="box-none">

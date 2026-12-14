@@ -76,7 +76,13 @@ export default function MainTabs({ userId }: Props) {
   return (
     <View style={styles.root}>
       <View style={styles.content}>
-        {screen('map', <MapScreen userId={userId} active={tab === 'map'} game={game} onGameChange={handleGameChange} />)}
+        {screen('map', <MapScreen
+            userId={userId}
+            active={tab === 'map'}
+            game={game}
+            onGameChange={handleGameChange}
+            onOpenCoaching={() => setTab('coaching')}
+          />)}
         {screen('pet', <PetScreen userId={userId} game={game} onGameChange={handleGameChange} onRefresh={refreshGame} />)}
         {screen('coaching', <CoachingScreen userId={userId} active />)}
       </View>
