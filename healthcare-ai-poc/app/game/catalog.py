@@ -145,7 +145,7 @@ TRAIL_START_SLACK_M = 30        # 서버 확인 때 GPS 오차로 더 봐주는 
 TRAIL_DONE_RATIO = 0.5          # 길이의 이만큼 걷고 마치면 그날 그 사용자 지도에서 사라진다
 
 # 길 위 이벤트 — 코스를 걷다 지점을 지나면 발동 (weight 는 추첨 가중치)
-WALK_EVENT_EVERY_M = 400        # 이 거리마다 하나꼴
+WALK_EVENT_EVERY_M = 200        # 이 거리마다 하나꼴 (400 이면 1km 산책로에 2개뿐이라 미니게임까지 못 가고 끝났다)
 WALK_EVENT_EDGE_M = 80          # 출발·도착 근처는 비운다
 WALK_EVENT_RADIUS_M = 25
 WALK_EVENTS: list[dict] = [
@@ -167,7 +167,7 @@ WALK_EVENT_BY_ID = {e["id"]: e for e in WALK_EVENTS}
 # 미니게임 — 이벤트 지점 몇 개 중 하나에서 펫이 놀자고 한다. 결과는 별 0~3개.
 # 모두 앱 화면에서 손으로 하는 게임이고(mode=client) 앱이 별 개수를 보고한다. 걸으며 화면을 보면 위험하므로
 # 멈춰 섰을 때만 시작한다(needs_stop). limit_s 는 제안받은 순간부터, min_s 보다 빨리 끝난 결과는 받지 않는다.
-WALK_GAME_EVERY = 3
+WALK_GAME_EVERY = 2   # 첫 이벤트부터 하나 걸러 하나가 미니게임 — 걷기 시작하고 1~2백 m 안에 처음 만난다
 _SCREEN_GAME = {"mode": "client", "needs_stop": True, "limit_s": 180}
 MINIGAMES: list[dict] = [
     {"id": "dash", "title": "장애물 달리기", "min_s": 15, **_SCREEN_GAME,

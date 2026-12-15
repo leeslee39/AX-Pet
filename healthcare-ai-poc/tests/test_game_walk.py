@@ -239,8 +239,8 @@ def test_route_is_a_loop_of_about_the_target_length():
     assert all(_on_grid(p[0], p[1]) for p in poly)
     assert route["cafes"] == []
     assert service.haversine_m(lat, lng, poly[0][0], poly[0][1]) < 80
-    # 길 위 이벤트: 400m 마다 하나꼴, 내용은 숨긴다
-    assert len(route["events"]) == round(route["length_m"] / 400)
+    # 길 위 이벤트: WALK_EVENT_EVERY_M 마다 하나꼴, 내용은 숨긴다
+    assert len(route["events"]) == round(route["length_m"] / catalog.WALK_EVENT_EVERY_M)
     assert all(set(e) == {"idx", "lat", "lng", "done"} and not e["done"] for e in route["events"])
     got = client.get(f"/api/game/walk/{uid}/route").json()
     assert got["route"]["route_id"] == route["route_id"]
@@ -501,3 +501,14 @@ def test_starting_again_closes_the_previous_session(env):
     assert r.status_code == 409
     assert client.post(f"/api/game/walk/{uid}/start",
                        json={"lat": LAT, "lng": LNG, "route_id": 999999}).status_code == 404
+
+
+def test_first_event_is_a_minigame_within_a_short_walk():
+    """미니게임까지 못 가고 산책이 끝나지 않게 — 첫 이벤트는 미니게임이고 출발 뒤 금방 나온다."""
+    import random
+    poly = [[37.45, 127.13], [37.45, 127.13 + 1000 / 88_000]]          # 약 1km 직선
+    for seed in range(20):
+        ev = walk._place_events(poly, 1000, random.Random(seed))
+        assert len(ev) == 5
+        assert ev[0]["kind"].startswith("game:") and ev[0]["at_m"] <= 250
+        assert [e["kind"].startswith("game:") for e in ev] == [True, False, True, False, True]

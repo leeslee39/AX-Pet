@@ -163,8 +163,8 @@ def _place_events(poly: list, length: float, rng: random.Random) -> list[dict]:
         lat, lng = _point_at(poly, at)
         kind = rng.choices(catalog.WALK_EVENTS, weights=weights)[0]
         ev = {"idx": i, "kind": kind["id"], "lat": round(lat, 6), "lng": round(lng, 6), "at_m": round(at)}
-        # 몇 개 중 하나는 펫과 하는 미니게임 (이벤트가 2개 이상인 코스에는 반드시 하나)
-        if n >= 2 and i % catalog.WALK_GAME_EVERY == 1:
+        # 첫 이벤트는 반드시 미니게임, 그 뒤로 WALK_GAME_EVERY 개마다 하나
+        if i % catalog.WALK_GAME_EVERY == 0:
             games = [g for g in catalog.MINIGAMES
                      if g["mode"] != "seek" or at + g["ahead_m"][1] <= length - edge / 2]
             if games:
