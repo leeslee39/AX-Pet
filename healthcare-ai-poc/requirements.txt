@@ -33,3 +33,4 @@ streamlit>=1.35.0
 
 # Test
 pytest>=8.0.0
+cryptography>=42.0   # 앱 ↔ 서버 암호화 터널 (app/crypto)

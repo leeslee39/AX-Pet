@@ -14,6 +14,7 @@ for _noisy in ("httpx", "httpcore", "urllib3", "sentence_transformers", "llama_i
 from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI
 from app.api.deps import require_admin, require_user
+from app.crypto.tunnel import TunnelMiddleware
 from app.config import settings
 from app.db.sql_store import init_db
 from app.scheduler.triggers import start_scheduler, stop_scheduler
@@ -37,6 +38,9 @@ app = FastAPI(title="AI 신체활동 증진 서비스", version="0.1.0", lifespa
               docs_url="/docs" if settings.api_docs else None,
               redoc_url="/redoc" if settings.api_docs else None,
               openapi_url="/openapi.json" if settings.api_docs else None)
+
+# 앱 ↔ 서버 암호화 터널 — POST /api/x 로 온 봉투를 열어 아래 API 로 넘기고 응답을 암호화한다
+app.add_middleware(TunnelMiddleware)
 
 app.include_router(routes_user.router, prefix="/api/users", tags=["users"])
 app.include_router(routes_chat.router, prefix="/api/chat", tags=["chat"])

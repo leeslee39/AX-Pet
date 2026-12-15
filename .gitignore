@@ -296,3 +296,7 @@ healthcare-ai-poc/app/data/rag_documents/*.pdf
 # ViT 모델 파일·학습 사진은 올리지 않는다
 healthcare-ai-poc/vit/models/
 healthcare-ai-poc/vit/data/
+
+# 서버 암호화 개인키 — 절대 올리지 않는다
+healthcare-ai-poc/secrets/
+*.pem

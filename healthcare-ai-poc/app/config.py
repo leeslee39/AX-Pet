@@ -64,6 +64,10 @@ class Settings(BaseSettings):
     #                   llm = 처음부터 멀티모달 LLM 이 판정한다 (지금 운영 서버 설정)
     diet_judge: str = "vit"
     diet_vit_model: str = "vit/models/food-tiny"   # vit/distill.py 결과 폴더
+    # 앱 ↔ 서버 통신 암호화(RSA-OAEP + AES-GCM 터널, app/crypto/tunnel.py)
+    #   off: 끔 · optional: 암호화·평문 둘 다 받음(전환 기간) · required: 평문 API 거절(공개 정보 제외)
+    api_encryption: str = "optional"
+    api_rsa_key_path: str = "secrets/api_rsa.pem"   # python -m app.crypto.keys 로 만든 서버 개인키
     api_docs: bool = True                # /docs·/redoc·/openapi.json 공개 여부. 운영 서버는 false
     game_osm_enabled: bool = True        # OSM 보행로로 핀을 길 위에 놓고 산책 코스를 만든다
     # Overpass 서버 — 쉼표로 여러 개 적으면 앞에서부터 차례로 시도한다

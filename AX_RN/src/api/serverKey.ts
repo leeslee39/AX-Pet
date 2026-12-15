@@ -1,0 +1,14 @@
+// 자동 생성 — python -m app.crypto.keys. 서버 공개키라 공개돼도 괜찮다 (개인키는 서버에만 있다).
+export const SERVER_KEY_ID: string = '78b41fd85b9163d9';
+
+export const SERVER_PUBLIC_KEY_PEM: string = `-----BEGIN PUBLIC KEY-----
+MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAxRmlnL9VuWuQ6BRZQVqE
+VHPCbsfTj2Whhxo298pKHE41YmE6e0Tt1NrVtPj6Vb2/7sxqhBL02skImfnfF5az
+mqHFHbANHfV1Ux/SeryabYCryj2JXHOvYy08ODUPWfvY4cINYSpXMoaxossrEFrD
+ZN4p1ff70G+JU/dHrWhsK6ciCtNdLma24SNgEaG+3uqvksKyjmhh2zCZhp+GEqB1
+CzQF7tWr46KOSBFYIrD71Gevnbf/pMy/TNdyTrLtx5S14V3DN9i6Xj+lEWRd/zXQ
+fAkK3j6G9fTvgw3TKtHN3Z5kbvTblHCl8KAvi5SI+TepK2O9VWt2glnw3+ZuE90K
+JDWq4ikSkFXbhNB1kb4KANNux21XDmrlL07RMUtQRtCU5yZ88oVB8zTMluYixTUA
+xFlXnn6hhT3Ce1gc2pOZGQuWE5rOVWJd+GJ7aRAiWn6Ted25CP86B2jsTRUaLkJD
+Dum3Sz+Yv+k1Xc+04zTEoizBCnPr8OSlrDVzNdEDN2xzAgMBAAE=
+-----END PUBLIC KEY-----`;

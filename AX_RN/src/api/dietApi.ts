@@ -1,4 +1,13 @@
-import { apiFetch } from './auth';
+import { apiFetch, authHeaders } from './auth';
+import { API_BASE_URL } from './config';
+import { encryptionEnabled, fileToBase64 } from './secure';
+
+// 암호화를 끈 빌드용 — 예전처럼 FormData 로 올린다
+const plainUpload = async (path: string, uri: string) => {
+  const form = new FormData();
+  form.append('image', { uri, name: 'food.jpg', type: 'image/jpeg' } as any);
+  return fetch(`${API_BASE_URL}${path}`, { method: 'POST', body: form, headers: await authHeaders() });
+};
 
 export type DietMission = {
   category: string;
@@ -45,17 +54,11 @@ export const verifyDietMission = async (
   userId: string,
   imageUri: string,
 ): Promise<DietVerifyResponse | null> => {
-  const form = new FormData();
-  form.append('image', {
-    uri: imageUri,
-    name: 'food.jpg',
-    type: 'image/jpeg',
-  } as any);
-
-  const res = await apiFetch(`/api/diet/verify/${userId}`, {
-    method: 'POST',
-    body: form,
-  });
+  // 사진도 암호화 봉투에 넣어 보낸다 (서버가 multipart 로 다시 만들어 기존 API 에 넘긴다)
+  const files = [{ field: 'image', name: 'food.jpg', type: 'image/jpeg', b64: await fileToBase64(imageUri) }];
+  const res = encryptionEnabled()
+    ? await apiFetch(`/api/diet/verify/${userId}`, { method: 'POST' }, files)
+    : await plainUpload(`/api/diet/verify/${userId}`, imageUri);
   if (!res.ok) return null;
   return res.json() as Promise<DietVerifyResponse>;
 };

@@ -1,4 +1,5 @@
-import { getToken } from './auth';
+import { authHeaders, getToken } from './auth';
+import { encryptionEnabled, secureStream } from './secure';
 import { API_BASE_URL } from './config';
 
 export type SessionType = 'onboarding' | 'daily_coaching' | 'counseling';
@@ -56,6 +57,34 @@ export const streamChat = (
   },
   callbacks: StreamCallbacks,
 ): void => {
+  const payload = JSON.stringify({
+    user_id: params.userId,
+    session_type: params.sessionType,
+    message: params.message,
+    history: params.history,
+    session_id: params.sessionId,
+  });
+
+  // 암호화 터널: 조각이 오는 대로 풀어서 그대로 SSE 줄 처리에 넘긴다
+  if (encryptionEnabled()) {
+    let sseBuffer = '';
+    void authHeaders().then((auth) =>
+      secureStream('/api/chat/', 'POST', { 'Content-Type': 'application/json', ...auth }, payload, {
+        onText: (text) => {
+          sseBuffer += text;
+          const lines = sseBuffer.split('\n');
+          sseBuffer = lines.pop() ?? '';
+          processLines(lines, callbacks);
+        },
+        onDone: () => {
+          if (sseBuffer) processLines(sseBuffer.split('\n'), callbacks);
+        },
+        onError: callbacks.onError,
+      }, 360000),
+    );
+    return;
+  }
+
   const xhr = new XMLHttpRequest();
   xhr.open('POST', `${API_BASE_URL}/api/chat/`);
   xhr.setRequestHeader('Content-Type', 'application/json');
