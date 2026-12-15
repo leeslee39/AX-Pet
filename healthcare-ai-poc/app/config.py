@@ -60,6 +60,10 @@ class Settings(BaseSettings):
     admin_key: str = ""                  # 설정 변경 등 관리자 API 키 (X-Admin-Key). 비우면 관리자 API 비활성
     auth_mode: str = "enforce"          # 사용자 토큰 검사: off(안 봄) | warn(기록만) | enforce(막음)
     auth_legacy_claim: bool = False      # 토큰이 없는 기존 사용자가 한 번 토큰을 받아 갈 수 있게 (전환 기간에만 true)
+    # 식습관 사진 판정: vit = 지식 증류한 작은 ViT 가 먼저 판정하고 애매한 사진만 멀티모달 LLM 으로 넘긴다
+    #                   llm = 처음부터 멀티모달 LLM 이 판정한다 (지금 운영 서버 설정)
+    diet_judge: str = "vit"
+    diet_vit_model: str = "vit/models/food-tiny"   # vit/distill.py 결과 폴더
     api_docs: bool = True                # /docs·/redoc·/openapi.json 공개 여부. 운영 서버는 false
     game_osm_enabled: bool = True        # OSM 보행로로 핀을 길 위에 놓고 산책 코스를 만든다
     # Overpass 서버 — 쉼표로 여러 개 적으면 앞에서부터 차례로 시도한다
