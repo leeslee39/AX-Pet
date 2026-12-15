@@ -1,5 +1,6 @@
 # vit/ 전용 — 서버의 기본 requirements 와 따로 설치한다 (GPU 서버는 torch 를 CUDA 빌드로)
 torch>=2.3
+torchvision>=0.18   # finetune.py 의 데이터 늘리기
 transformers>=4.50   # Gemma 3 멀티모달 지원
 pillow>=10.0
 numpy>=1.26
