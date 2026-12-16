@@ -82,6 +82,8 @@ def index_llm(
         temperature=temperature,
         keep_alive=settings.ollama_keep_alive,
         thinking=thinking,
+        # 비워 두면(-1) 모델 최대 길이(26B 는 256K)를 물어봐 보내서, 호출마다 길이가 달라 Ollama 가 모델을 다시 올렸다
+        context_window=settings.ollama_num_ctx,
         additional_kwargs=extra,
     )
 
