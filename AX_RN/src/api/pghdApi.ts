@@ -55,3 +55,12 @@ export const syncCurrentLocationToServer = async (userId: string): Promise<void>
     reportGps(userId, '예외', String(e));
   }
 };
+
+/** 지도가 열려 있는 동안 현재 위치를 서버에 남긴다 — AI 코치의 날씨·근처 공원 도구가 이 위치를 쓴다. */
+export const postLocation = async (userId: string, lat: number, lng: number): Promise<void> => {
+  await apiFetch(`/api/pghd/gps/${userId}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ lat, lng, activity_type: 'map' }),
+  });
+};

@@ -6,6 +6,7 @@ from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from app.utils.location_log import record_location
 from app.config import settings
 from app.db.sql_store import get_session, User
 from app.game import ad_photos, service, trails, walk
@@ -158,6 +159,7 @@ def claim(user_id: str, body: ClaimBody):
         result = service.claim_spot(session, user_id, body.spot_id, body.lat, body.lng,
                                     settings.game_claim_radius_m)
         session.commit()
+        record_location(user_id, body.lat, body.lng, "map")
         trace_event("spot_claimed", user_id=user_id, spot_id=body.spot_id,
                     item=result["spot"]["item_id"])
         return {**result, **_state(session, user_id)}
@@ -340,6 +342,7 @@ def walk_start(user_id: str, body: WalkStartBody):
                     if body.trail_id else body.route_id)
         s = walk.start_walk(session, user_id, body.lat, body.lng, route_id)
         session.commit()
+        record_location(user_id, body.lat, body.lng, "walk")
         state = _walk_state(session, user_id)
         if route_id is not None:      # 오늘 코스가 여럿이면 지금 걷는 것을 돌려준다
             state["route"] = walk.route_to_dict(session.get(walk.WalkRoute, route_id))
@@ -358,6 +361,7 @@ def walk_tick(user_id: str, body: WalkTickBody):
     try:
         result = walk.tick_walk(session, user_id, body.session_id, body.lat, body.lng)
         session.commit()
+        record_location(user_id, body.lat, body.lng, "walk")
         s = session.get(walk.WalkSession, body.session_id)
         return {**result, "session": walk.session_to_dict(s),
                 "pet": service.pet_to_dict(service.get_pet(session, user_id)),

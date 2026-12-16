@@ -25,6 +25,7 @@ import WalkSummary from '../components/walk/WalkSummary';
 import { distanceM, distanceToLineM, type LatLng } from '../game/geo';
 import { itemIcon } from '../game/items';
 import { useMapFeed } from '../game/useMapFeed';
+import { postLocation } from '../api/pghdApi';
 import { stageLabel } from '../game/stages';
 import { watchLocation } from '../game/watchLocation';
 import { beginWalk, closeSummary, finishWalk, setToday, useWalk } from '../game/walkEngine';
@@ -41,6 +42,8 @@ type Props = {
 const LEAVE_M = 60; // 산책로에서 이만큼 떨어져야 '나갔다'고 본다
 const MAX_WALK_MPS = 3.4; // 이보다 빠르면 차를 타고 지나가는 것
 const START_RETRY_MS = 15_000;
+const LOCATION_POST_MS = 3 * 60_000; // 서버에 위치를 남기는 간격 (날씨·공원 도구용)
+const LOCATION_POST_M = 150;           // 이만큼 움직였으면 간격 전에도 남긴다
 
 const regionAt = (c: LatLng) => ({ latitude: c.lat, longitude: c.lng, latitudeDelta: 0.006, longitudeDelta: 0.006 });
 
@@ -55,6 +58,7 @@ export default function MapScreen({ userId, active, game, onGameChange, onOpenCo
   const [claiming, setClaiming] = useState(false);
   const [toast, setToast] = useState<{ title: string; body?: string } | null>(null);
   const speed = useRef(0);
+  const posted = useRef<{ at: number; pos: LatLng } | null>(null);
   const leftTrail = useRef<string | null>(null); // 방금 마친 산책로 — 멀어지기 전에는 저절로 다시 시작하지 않는다
   const lastTrail = useRef<string | null>(null);
   const nextStartAt = useRef(0);
@@ -88,6 +92,11 @@ export default function MapScreen({ userId, active, game, onGameChange, onOpenCo
         speed.current = pos.coords.speed ?? 0;
         setCoords(next);
         feed.setUserLocation(next);
+        const last = posted.current;
+        if (!last || Date.now() - last.at > LOCATION_POST_MS || distanceM(last.pos, next) > LOCATION_POST_M) {
+          posted.current = { at: Date.now(), pos: next };
+          postLocation(userId, next.lat, next.lng).catch((e) => console.log('[MapScreen] 위치 기록 실패:', e));
+        }
       });
     })();
     return () => {

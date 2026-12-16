@@ -32,7 +32,8 @@ def run(user_id: str, radius_m: int = 2000, limit: int = 5,
     import numpy as np
 
     # 실시간 현재 위치 확보 — 앱이 응답 안 하면 옛 좌표로 추측하지 않고 정직하게 안내
-    loc = resolve_current_location(user_id)
+    # 지도·산책 중 3분마다 위치가 쌓이므로 30분 안의 위치면 근처 공원을 찾기에 충분하다
+    loc = resolve_current_location(user_id, max_age_min=30)
     if not loc:
         return SkillResult(name=name, content=(
             "현재 위치를 확인하지 못했어요. 앱에서 위치 권한을 켜고 다시 시도하거나, "
