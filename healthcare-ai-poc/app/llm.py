@@ -22,8 +22,50 @@ def _is_vllm() -> bool:
     return settings.llm_backend == "vllm"
 
 
-def _vllm_target(model_hint: str | None) -> tuple[str, str]:
+def _is_openai() -> bool:
+    return settings.llm_backend == "openai"
+
+
+def _is_oai() -> bool:
+    """OpenAI 방식 API 로 보내는가 (vLLM 서버 또는 OpenAI)."""
+    return _is_vllm() or _is_openai()
+
+
+def _oai_key() -> str:
+    return settings.openai_api_key if _is_openai() else settings.vllm_api_key
+
+
+def _oai_main() -> tuple[str, str]:
+    """큰 모델 (base_url, model) — 비전 판정용."""
+    if _is_openai():
+        return settings.openai_base_url, settings.openai_model
+    return settings.vllm_base_url, settings.vllm_model
+
+
+def _is_reasoning(model: str) -> bool:
+    """OpenAI 추론 모델 — temperature 를 못 바꾸고, 출력 한도에 추론 토큰이 포함된다."""
+    return _is_openai() and model.startswith(("gpt-5", "o1", "o3", "o4"))
+
+
+def _oai_params(model: str, temperature: float, max_tokens: int | None = None, thinking: bool = False) -> dict:
+    """OpenAI 방식 호출의 공통 인자. vLLM 전용 옵션(chat_template_kwargs)은 OpenAI 가 거절하므로 vLLM 에만 붙인다."""
+    if _is_vllm():
+        p = {"temperature": temperature, "extra_body": _thinking_extra_body(thinking)}
+    elif _is_reasoning(model):
+        # 출력 한도를 걸면 추론 토큰이 몫을 먹어 빈 답이 나올 수 있다 — 한도 없이 추론 강도만 정한다
+        return {"reasoning_effort": settings.openai_reasoning_effort}
+    else:
+        p = {"temperature": temperature}
+    if max_tokens:
+        p["max_tokens"] = max_tokens
+    return p
+
+
+def _oai_target(model_hint: str | None) -> tuple[str, str]:
     """model 힌트로 (base_url, model_name) 결정 — 작은 모델이면 질문 엔드포인트."""
+    if _is_openai():
+        small = bool(model_hint) and model_hint == settings.ollama_question_model
+        return settings.openai_base_url, settings.openai_small_model if small else settings.openai_model
     if (
         model_hint
         and model_hint == settings.ollama_question_model
@@ -53,21 +95,23 @@ def index_llm(
     """llama_index LLM 인스턴스 반환 (.chat()/.complete() 호환)."""
     to = timeout if timeout is not None else settings.ollama_timeout
 
-    if _is_vllm():
+    if _is_oai():
         from llama_index.llms.openai_like import OpenAILike
 
-        base_url, model_name = _vllm_target(model)
+        base_url, model_name = _oai_target(model)
+        p = _oai_params(model_name, temperature, num_predict, thinking)
+        extra = {k: p[k] for k in ("extra_body", "reasoning_effort") if k in p}
         return OpenAILike(
             model=model_name,
             api_base=base_url,
-            api_key=settings.vllm_api_key,
+            api_key=_oai_key(),
             is_chat_model=True,
             is_function_calling_model=True,
-            temperature=temperature,
-            max_tokens=num_predict,
-            context_window=settings.vllm_context_window,
+            temperature=p.get("temperature", 1.0),   # 추론 모델은 기본값(1)만 받는다
+            max_tokens=p.get("max_tokens"),
+            context_window=settings.openai_context_window if _is_openai() else settings.vllm_context_window,
             timeout=to,
-            additional_kwargs={"extra_body": _thinking_extra_body(thinking)},
+            additional_kwargs=extra,
         )
 
     from llama_index.llms.ollama import Ollama
@@ -92,16 +136,21 @@ def index_llm(
 
 def chat_llm(*, model: str | None = None, temperature: float = 0.1, tools=None):
     """langchain chat 모델 반환. tools가 주어지면 bind_tools까지 적용."""
-    if _is_vllm():
+    if _is_oai():
         from langchain_openai import ChatOpenAI
 
-        base_url, model_name = _vllm_target(model)
+        base_url, model_name = _oai_target(model)
+        kw = {}
+        if _is_reasoning(model_name):
+            kw["reasoning_effort"] = settings.openai_reasoning_effort
+        else:
+            kw["temperature"] = temperature
         llm = ChatOpenAI(
             model=model_name,
             base_url=base_url,
-            api_key=settings.vllm_api_key,
-            temperature=temperature,
+            api_key=_oai_key(),
             timeout=settings.ollama_timeout,
+            **kw,
         )
     else:
         from langchain_ollama import ChatOllama
@@ -125,19 +174,18 @@ def raw_tool_call(messages: list[dict], tools: list[dict], temperature: float = 
     """messages+tools로 한 번 호출해 tool_calls를 [{"name","arguments"}] 로 반환. 실패 시 []."""
     import json
 
-    if _is_vllm():
+    if _is_oai():
         from openai import OpenAI
 
-        base_url, model_name = _vllm_target(settings.ollama_question_model)
-        client = OpenAI(base_url=base_url, api_key=settings.vllm_api_key)
+        base_url, model_name = _oai_target(settings.ollama_question_model)
+        client = OpenAI(base_url=base_url, api_key=_oai_key())
         try:
             resp = client.chat.completions.create(
                 model=model_name,
                 messages=messages,
                 tools=tools,
-                temperature=temperature,
                 timeout=settings.ollama_timeout,
-                extra_body=_thinking_extra_body(False),
+                **_oai_params(model_name, temperature),
             )
             raw_calls = resp.choices[0].message.tool_calls or []
         except Exception:
@@ -195,13 +243,14 @@ def raw_vision(prompt: str, image_b64: str, temperature: float = 0.0) -> str:
     - vllm(OpenAI 호환): content 배열에 image_url(data URI)로 전송.
     비전 판정은 메인(큰) 모델을 사용한다 — 작은 질문 모델은 비전 미지원일 수 있음.
     """
-    if _is_vllm():
+    if _is_oai():
         from openai import OpenAI
 
-        client = OpenAI(base_url=settings.vllm_base_url, api_key=settings.vllm_api_key)
+        base_url, model_name = _oai_main()
+        client = OpenAI(base_url=base_url, api_key=_oai_key())
         try:
             resp = client.chat.completions.create(
-                model=settings.vllm_model,
+                model=model_name,
                 messages=[{
                     "role": "user",
                     "content": [
@@ -210,9 +259,8 @@ def raw_vision(prompt: str, image_b64: str, temperature: float = 0.0) -> str:
                          "image_url": {"url": f"data:image/jpeg;base64,{image_b64}"}},
                     ],
                 }],
-                temperature=temperature,
                 timeout=settings.ollama_timeout,
-                extra_body=_thinking_extra_body(False),
+                **_oai_params(model_name, temperature),
             )
             return resp.choices[0].message.content or ""
         except Exception:
@@ -240,18 +288,17 @@ def raw_vision(prompt: str, image_b64: str, temperature: float = 0.0) -> str:
 
 def raw_text(messages: list[dict], temperature: float = 0.0) -> str:
     """messages로 한 번 호출해 평문 응답을 반환. 실패 시 ""."""
-    if _is_vllm():
+    if _is_oai():
         from openai import OpenAI
 
-        base_url, model_name = _vllm_target(settings.ollama_question_model)
-        client = OpenAI(base_url=base_url, api_key=settings.vllm_api_key)
+        base_url, model_name = _oai_target(settings.ollama_question_model)
+        client = OpenAI(base_url=base_url, api_key=_oai_key())
         try:
             resp = client.chat.completions.create(
                 model=model_name,
                 messages=messages,
-                temperature=temperature,
                 timeout=settings.ollama_timeout,
-                extra_body=_thinking_extra_body(False),
+                **_oai_params(model_name, temperature),
             )
             return resp.choices[0].message.content or ""
         except Exception:

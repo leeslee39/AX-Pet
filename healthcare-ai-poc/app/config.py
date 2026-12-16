@@ -16,7 +16,14 @@ class Settings(BaseSettings):
     vllm_question_model_path: str = ""                   # 비우면 작은 서버 미기동(메인 폴백)
     vllm_api_key: str = "dummy"          # vLLM은 키 검증 안 함
     vllm_context_window: int = 16384     # 서버 --max-model-len 과 일치
-    vllm_enable_thinking: bool = False   # 추론 블록(<think>) 사용 여부 (Qwen 등)
+    vllm_enable_thinking: bool = False
+    # LLM_BACKEND=openai — OpenAI API (운영 서버에서만 쓴다. 건강 데이터가 OpenAI 로 나간다)
+    openai_api_key: str = ""
+    openai_base_url: str = "https://api.openai.com/v1"
+    openai_model: str = "gpt-4.1"              # 코칭·상담 답변, 식단 사진 판정
+    openai_small_model: str = "gpt-4.1-mini"   # 도구 고르기·질문 생성·분류 (OLLAMA_QUESTION_MODEL 자리)
+    openai_context_window: int = 128000
+    openai_reasoning_effort: str = "low"       # gpt-5·o 계열(추론 모델)일 때만 쓴다   # 추론 블록(<think>) 사용 여부 (Qwen 등)
 
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "gemma4:26b"
