@@ -29,6 +29,9 @@ const STORE_KEY = '@ax_active_walk';
 const TICK_EVERY_MS = 10_000; // 서버 권장 10~30초
 const MAX_ACCURACY_M = 50; // 이보다 부정확한 위치는 버린다
 const STOPPED_MPS = 0.4;
+// 위치는 5m 움직여야 새로 온다(distanceInterval). 멈추면 새 위치가 안 와서 '걷던 속도'가 그대로 남는다.
+// 그래서 마지막으로 빠르게 움직인 뒤 이만큼 지나면 멈춘 것으로 본다 (1초마다 확인).
+const STOP_AFTER_MS = 3000;
 // 저절로 끝내기 — 산책로를 벗어났거나 오래 멈춰 있으면 마친다 (배터리 절약)
 const AWAY_M = 100;
 const AWAY_END_MS = 3 * 60_000;
@@ -65,6 +68,22 @@ let ticking = false;
 let finishing = false;
 let lastNearAt = 0; // 마지막으로 산책로 가까이 있던 때
 let lastMovedAt = 0; // 마지막으로 거리가 인정된 때
+let lastFastAt = 0; // 마지막으로 걷는 속도 이상으로 움직인 때
+let stopTimer: ReturnType<typeof setInterval> | null = null;
+
+function checkStopped() {
+  const stopped = Date.now() - lastFastAt >= STOP_AFTER_MS;
+  if (stopped !== snap.stopped) set({ stopped });
+}
+
+function startStopWatch() {
+  if (!stopTimer) stopTimer = setInterval(checkStopped, 1000);
+}
+
+function stopStopWatch() {
+  if (stopTimer) clearInterval(stopTimer);
+  stopTimer = null;
+}
 const listeners = new Set<() => void>();
 const petListeners = new Set<(patch: PetPatch) => void>();
 
@@ -135,10 +154,12 @@ async function tick(pos: LatLng) {
 function onLocation(loc: Location.LocationObject) {
   if ((loc.coords.accuracy ?? 0) > MAX_ACCURACY_M) return;
   const position = { lat: loc.coords.latitude, lng: loc.coords.longitude };
-  const speed = loc.coords.speed ?? 0;
-  set({ position, stopped: speed < STOPPED_MPS });
-  if (!snap.walking) return;
+  const speed = loc.coords.speed ?? 0;   // 모르면 -1
   const now = Date.now();
+  if (speed >= STOPPED_MPS) lastFastAt = now;
+  set({ position });
+  checkStopped();
+  if (!snap.walking) return;
   if (!snap.route || distanceToLineM(position, snap.route.polyline) <= AWAY_M) lastNearAt = now;
   if (now - lastNearAt > AWAY_END_MS || now - lastMovedAt > IDLE_END_MS) {
     finishWalk().catch((e) => console.log('[walk] 자동 종료 실패, 다음 위치에서 다시 시도:', e));
@@ -158,6 +179,7 @@ TaskManager.defineTask<{ locations?: Location.LocationObject[] }>(WALK_TASK, asy
 });
 
 async function startTracking() {
+  startStopWatch();
   await Location.startLocationUpdatesAsync(WALK_TASK, {
     accuracy: Location.Accuracy.Highest,
     distanceInterval: 5,
@@ -173,6 +195,7 @@ async function startTracking() {
 }
 
 async function stopTracking() {
+  stopStopWatch();
   await AsyncStorage.removeItem(STORE_KEY);
   if (await Location.hasStartedLocationUpdatesAsync(WALK_TASK).catch(() => false)) {
     await Location.stopLocationUpdatesAsync(WALK_TASK);
@@ -240,6 +263,7 @@ export async function restoreWalk(uid: string) {
   userId = uid;
   startedAt = new Date(saved.startedAt);
   lastNearAt = lastMovedAt = Date.now();
+  startStopWatch();
   const { route } = await getWalkState(uid);
   set({ walking: true, session: saved.session, route: route?.route_id === saved.session.route_id ? route : null });
 }
