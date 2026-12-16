@@ -20,6 +20,21 @@ from datetime import timedelta
 log = logging.getLogger("gps")
 
 
+def _recent_location(user_id: str, minutes: int):
+    """minutes 안에 저장된 가장 최근 위치 (없으면 None)."""
+    from app.db.sql_store import get_session, LocationHistory
+    from app.utils.timeutil import now_kst
+    session = get_session()
+    try:
+        loc = (session.query(LocationHistory).filter_by(user_id=user_id)
+               .order_by(LocationHistory.recorded_at.desc()).first())
+    finally:
+        session.close()
+    if loc and loc.recorded_at and now_kst() - loc.recorded_at <= timedelta(minutes=minutes):
+        return loc
+    return None
+
+
 def resolve_current_location(
     user_id: str, *, request: bool = True, timeout: float | None = None, max_age_min: int | None = 5
 ):
@@ -32,6 +47,15 @@ def resolve_current_location(
     if timeout is None:
         from app.config import settings
         timeout = settings.live_sync_wait_s
+
+    # 지도·산책 중 위치가 계속 쌓이므로, 최근 위치가 있으면 앱에 묻고 기다리지 않는다
+    # (상담 중 요청은 답이 흘러나오기 시작한 뒤에야 앱에 닿아 매번 시간만 잡아먹었다)
+    from app.config import settings as _s
+    fresh = _recent_location(user_id, _s.fresh_location_min) if request else None
+    if fresh is not None:
+        log.info("[%s] 위치 채택(최근 %d분 안 저장 위치, 앱에 묻지 않음): %.5f, %.5f",
+                 user_id, _s.fresh_location_min, fresh.lat, fresh.lng)
+        return fresh
 
     synced = False
     if request and live:

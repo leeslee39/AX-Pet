@@ -17,7 +17,8 @@ def run(user_id: str, days: int = 7, **kwargs) -> SkillResult:
     # 앱과 실시간으로 연결된 상담에서만 잠깐 기다린다. 코칭 스케줄 같은 백그라운드 호출은 앱이 답할 수 없어
     # 매번 10초를 그냥 기다렸다(12/1 이후 앱 응답 0건). 그때는 저장된 데이터를 바로 쓴다.
     from app.utils.streaming import _event_writer
-    if _event_writer.get() is not None:
+    from app.agents.skills.location import _recent_location
+    if _event_writer.get() is not None and _recent_location(user_id, settings.fresh_location_min) is None:
         write_event({"type": "gps_request"})
         wait_for_gps_sync(user_id, timeout=settings.live_sync_wait_s)
 

@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     # 모델을 내렸다 다시 올린다(한 번에 약 4초). 상담 프롬프트(대화+페르소나+검색 결과)가 들어갈 만큼.
     ollama_num_ctx: int = 16384
     live_sync_wait_s: float = 3.0        # 상담 중 앱에 실시간 위치·건강 데이터를 요청하고 기다리는 최대 시간
+    fresh_location_min: int = 10         # 이 안에 저장된 위치가 있으면 앱에 묻지 않고 바로 쓴다
     ollama_num_predict_extract: int = 256   # JSON 출력은 짧음
     ollama_num_predict_question: int = 150  # 질문 1개 분량
     ollama_think: bool = False

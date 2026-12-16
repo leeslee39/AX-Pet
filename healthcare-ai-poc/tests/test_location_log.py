@@ -45,3 +45,21 @@ def test_weather_and_parks_can_use_recorded_location():
     location_log.record_location("loc-c", 37.4553, 127.1339, "map")
     loc = resolve_current_location("loc-c", request=False, max_age_min=30)
     assert loc is not None and abs(loc.lat - 37.4553) < 1e-6
+
+
+def test_fresh_location_skips_waiting_for_the_app(monkeypatch):
+    """최근 위치가 있으면 상담 중이라도 앱에 묻고 기다리지 않는다 (예전엔 15초를 그냥 기다렸다)."""
+    import time
+    from app.agents.skills import location
+    from app.utils import streaming
+    _user("loc-d")
+    location_log.record_location("loc-d", 37.4553, 127.1339, "map")
+    token = streaming._event_writer.set(lambda e: None)          # 상담 스트리밍 중인 것처럼
+    waited = []
+    monkeypatch.setattr("app.utils.sync_events.wait_for_gps_sync", lambda *a, **k: waited.append(1) or False)
+    try:
+        t0 = time.time()
+        loc = location.resolve_current_location("loc-d", max_age_min=None)
+    finally:
+        streaming._event_writer.reset(token)
+    assert loc is not None and waited == [] and time.time() - t0 < 1
