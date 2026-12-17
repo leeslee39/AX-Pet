@@ -230,7 +230,54 @@ python -m pytest -q
 | 브랜치 | 내용 |
 |---|---|
 | `main` | 앱 + 백엔드 전체 코드 |
-| `vit` | 식단 사진 판정 ViT의 파인튜닝 · 앱 인증 사진 수집 · 지식 증류 코드만 따로 정리 |
+| `vit` | 식단 사진 판정 ViT의 **파인튜닝 · 앱 인증 사진 수집 · 지식 증류** 코드만 따로 정리 |
+
+### vit 브랜치 — 식단 사진 판정 ViT
+
+식단 미션은 사용자가 찍은 음식 사진이 미션 카테고리에 맞는지 판정합니다.
+카테고리는 `vegetables`(채소), `protein`(단백질), `fruit`(과일), `wholegrain`(통곡물), `low_sugar`(저당), `home_cooked`(집밥) 6가지입니다.
+처음에는 26B 멀티모달 LLM이 사진을 판정했지만, 느리고 GPU를 많이 써서 **작은 ViT가 먼저 판정하고 애매한 사진만 LLM이 다시 보도록** 바꾸었습니다.
+`vit` 브랜치는 이 ViT를 만드는 학습 코드만 모은 것입니다.
+
+**학습 흐름**
+
+```text
+① 앱 인증 사진 수집          ② 교사 파인튜닝                    ③ 지식 증류
+collect_from_app.py  ──▶   finetune.py                  ──▶   distill.py
+앱 DB의 식단 인증 기록       SigLIP 계열 비전 인코더(약 4억)      교사 → 학생 DeiT-Tiny(약 570만)
+→ 학습용 CSV                 + 6개 카테고리 분류 층               → 서버 CPU에서 빠르게 판정
+```
+
+| 단계 | 파일 | 하는 일 |
+|---|---|---|
+| ① 수집 | `vit/collect_from_app.py` | 앱의 식단 인증 기록(`DietMissionLog`)에서 사진과 마지막 판정을 라벨로 CSV를 만든다. 성공이면 해당 카테고리 '맞음', 실패면 '아님', 확인하지 않은 다른 카테고리는 '모름'으로 두어 학습에서 뺀다. `--min-confidence`로 확신이 낮은 판정은 거른다. 사용자 사진이므로 서버 안에서만 실행한다. |
+| ② 파인튜닝 | `vit/finetune.py` | 교사 비전 인코더의 뒤쪽 블록(`--unfreeze`)과 분류 층을 함께 학습한다. 인코더·분류 층 학습률을 따로 두고 워밍업, 그래디언트 누적, 이어 학습(`--resume`)을 지원한다. |
+| ③ 지식 증류 | `vit/distill.py` | 학생(DeiT-Tiny)이 교사를 따라 배운다. 손실은 세 가지의 합이다: 교사 확률(soft label, 온도 T, 기본 2.0) + 교사 임베딩 방향 맞추기(투영 층, `--beta`) + 정답 라벨(`--alpha`, 라벨 있는 칸만). 라벨 없는 사진(`--unlabeled`)도 교사가 라벨을 달아 학습에 쓴다. |
+| 공통 | `categories.py`, `dataset.py`, `encoder.py`, `metrics.py` | 카테고리 정의, 폴더·CSV 데이터 로딩, 이미지 전처리·장치 선택, 카테고리별 F1 평가와 판정 기준값 계산 |
+
+**실행 예시** (GPU 서버, `healthcare-ai-poc` 폴더에서)
+
+```bash
+git checkout vit
+cd healthcare-ai-poc
+pip install -r vit/requirements.txt          # torch(CUDA 빌드), torchvision, transformers, pillow, numpy
+
+# ① 앱 인증 사진으로 학습 데이터 만들기
+python -m vit.collect_from_app --db healthcare.db --out vit/data/app.csv --min-confidence 0.7
+
+# ② 교사 파인튜닝 (교사 인코더는 main 브랜치의 vit/build_encoder.py 로 준비)
+python -m vit.finetune --encoder vit/models/siglip --data vit/data/app.csv --out vit/models/food-ft \
+    --epochs 10 --unfreeze 4 --batch 32
+
+# ③ 학생으로 지식 증류
+python -m vit.distill --teacher vit/models/food-ft --data vit/data/app.csv \
+    --unlabeled uploads/diet --out vit/models/food-tiny --epochs 30
+```
+
+**서비스에 적용**: 증류 결과 폴더(`vit/models/food-tiny`)를 백엔드에 두고 `.env`에서
+`DIET_JUDGE=vit`, `DIET_VIT_MODEL=vit/models/food-tiny`로 지정하면, 식단 사진을 먼저 ViT가 판정하고
+기준값 근처의 애매한 사진만 멀티모달 LLM이 다시 판정합니다 (`app/agents/diet_judge.py`).
+운영 환경에서는 GB10 GPU 노드에서 학습하고, 가중치를 앱 서비스의 판정기에 배포해 CPU 노드에서 추론합니다.
 
 ## 외부 라이브러리·모델·데이터 출처
 
