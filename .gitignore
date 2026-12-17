@@ -279,7 +279,7 @@ npm-debug.log*
 *.db-wal
 chroma_data/
 
-# Claude Code
+# 로컬 개발 도구 설정
 **/.claude/
 **/CLAUDE.md
 .claude.json
